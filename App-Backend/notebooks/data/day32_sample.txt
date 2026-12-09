@@ -1,0 +1,6 @@
+Employees may work remotely up to three days per week after completing probation.
+However, roles that handle physical hardware or on-site customer support require manager approval.
+Critical support incidents must be escalated within 15 minutes and logged with a ticket ID.
+Home internet expenses are reimbursed up to $50 per month with a valid receipt.
+International travel expenses must be pre-approved by finance at least 14 days in advance.
+Company-provided equipment must be returned within five business days of offboarding.

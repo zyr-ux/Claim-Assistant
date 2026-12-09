@@ -1,0 +1,66 @@
+[
+  {
+    "page_content": "Policy POL-SEC-402 mandates hardware MFA tokens for all production database administrators and privileged cloud accounts.",
+    "metadata": {
+      "source_id": "security_policy.txt",
+      "page": 1,
+      "department": "security"
+    }
+  },
+  {
+    "page_content": "Under SLA-CRIT-15, critical support incidents must be escalated to the on-call engineer within 15 minutes and logged with a ticket ID.",
+    "metadata": {
+      "source_id": "support_sla.txt",
+      "page": 1,
+      "department": "support"
+    }
+  },
+  {
+    "page_content": "Incident INC-9081 documented a regional DNS outage resolved by failing over traffic to the secondary eu-west-2 cluster.",
+    "metadata": {
+      "source_id": "incident_log.txt",
+      "page": 4,
+      "department": "operations"
+    }
+  },
+  {
+    "page_content": "Employees may work remotely up to three days per week after completing their 90-day probation period.",
+    "metadata": {
+      "source_id": "hr_remote_policy.txt",
+      "page": 1,
+      "department": "hr"
+    }
+  },
+  {
+    "page_content": "Home internet expenses are reimbursed up to $50 per month when submitted with a valid monthly billing receipt.",
+    "metadata": {
+      "source_id": "expense_policy.txt",
+      "page": 2,
+      "department": "finance"
+    }
+  },
+  {
+    "page_content": "International business travel requires written pre-approval from the finance team at least 14 days before departure.",
+    "metadata": {
+      "source_id": "travel_policy.txt",
+      "page": 1,
+      "department": "finance"
+    }
+  },
+  {
+    "page_content": "Role-based access control (RBAC) reviews are conducted quarterly by department heads to revoke unused permissions.",
+    "metadata": {
+      "source_id": "access_control.txt",
+      "page": 3,
+      "department": "security"
+    }
+  },
+  {
+    "page_content": "Disaster recovery plan DRP-2026 targets a recovery time objective (RTO) of 30 minutes for tier-1 claims services.",
+    "metadata": {
+      "source_id": "drp_2026.txt",
+      "page": 2,
+      "department": "operations"
+    }
+  }
+]

@@ -1,0 +1,26 @@
+[
+  {
+    "page_content": "Engineering roles can work remotely three days a week.",
+    "metadata": {"id": "p1", "source": "HR policy", "type": "policy", "date": "2026-01-10", "department": "engineering", "access": "staff"}
+  },
+  {
+    "page_content": "Support roles can work remotely one day a week with manager approval.",
+    "metadata": {"id": "p2", "source": "HR policy", "type": "policy", "date": "2026-02-15", "department": "support", "access": "staff"}
+  },
+  {
+    "page_content": "Support onboarding covers ticket escalation.",
+    "metadata": {"id": "f1", "source": "Support FAQ", "type": "faq", "date": "2026-03-01", "department": "support", "access": "public"}
+  },
+  {
+    "page_content": "Password resets are handled through the help center.",
+    "metadata": {"id": "f2", "source": "Support FAQ", "type": "faq", "date": "2026-03-02", "department": "support", "access": "public"}
+  },
+  {
+    "page_content": "The support team reports to Customer Operations.",
+    "metadata": {"id": "n1", "source": "Org notes", "type": "notes", "date": "2026-03-12", "department": "support", "access": "staff"}
+  },
+  {
+    "page_content": "Engineering owns the developer platform.",
+    "metadata": {"id": "n2", "source": "Org notes", "type": "notes", "date": "2026-03-12", "department": "engineering", "access": "staff"}
+  }
+]

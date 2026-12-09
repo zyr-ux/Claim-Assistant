@@ -1,0 +1,27 @@
+[
+  {
+    "question": "What does POL-SEC-402 require for privileged cloud accounts?",
+    "expected_source_ids": ["security_policy.txt"],
+    "reference_answer": "POL-SEC-402 mandates hardware MFA tokens for all production database administrators and privileged cloud accounts."
+  },
+  {
+    "question": "How quickly must urgent customer outages be escalated?",
+    "expected_source_ids": ["support_sla.txt"],
+    "reference_answer": "Critical support incidents must be escalated to the on-call engineer within 15 minutes and logged with a ticket ID."
+  },
+  {
+    "question": "How was incident INC-9081 resolved?",
+    "expected_source_ids": ["incident_log.txt"],
+    "reference_answer": "Incident INC-9081 was resolved by failing over traffic to the secondary eu-west-2 cluster."
+  },
+  {
+    "question": "How much can employees claim for home internet each month?",
+    "expected_source_ids": ["expense_policy.txt"],
+    "reference_answer": "Home internet expenses are reimbursed up to $50 per month with a valid monthly billing receipt."
+  },
+  {
+    "question": "What is the recovery time objective in DRP-2026?",
+    "expected_source_ids": ["drp_2026.txt"],
+    "reference_answer": "DRP-2026 targets a recovery time objective (RTO) of 30 minutes for tier-1 claims services."
+  }
+]
