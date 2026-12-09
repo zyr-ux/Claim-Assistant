@@ -1,0 +1,24 @@
+{
+  "policies": [
+    {
+      "id": "rw1",
+      "policy": "remote_work",
+      "text": "Engineering roles may work remotely up to 3 days per week with team lead notice."
+    },
+    {
+      "id": "rw2",
+      "policy": "remote_work",
+      "text": "Support roles may work remotely 1 day per week with manager approval."
+    },
+    {
+      "id": "ce1",
+      "policy": "claims_escalation",
+      "text": "Claims above $2500 require senior adjuster approval within 48 hours."
+    },
+    {
+      "id": "ce2",
+      "policy": "claims_escalation",
+      "text": "Disputed claims must be logged with original evidence IDs before escalation."
+    }
+  ]
+}

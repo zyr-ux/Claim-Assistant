@@ -1,0 +1,24 @@
+{
+  "cases": {
+    "CASE-101": {
+      "status": "in_review",
+      "summary": "Waiting for repair shop invoice."
+    },
+    "CASE-202": {
+      "status": "closed",
+      "summary": "Payout issued on 2026-11-15."
+    }
+  },
+  "sops": [
+    {
+      "id": "sup1",
+      "topic": "refund",
+      "text": "Approved refunds are processed within 5 business days."
+    },
+    {
+      "id": "sup2",
+      "topic": "dispute",
+      "text": "Billing disputes over $500 must be escalated to a human specialist."
+    }
+  ]
+}

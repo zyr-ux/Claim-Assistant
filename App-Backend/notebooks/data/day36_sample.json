@@ -1,0 +1,28 @@
+{
+  "policies": {
+    "POL-101": {
+      "holder": "Neha Verma",
+      "plan": "standard",
+      "deductible": 500.0,
+      "coverage_limit": 5000.0
+    },
+    "POL-202": {
+      "holder": "Arjun Mehta",
+      "plan": "premium",
+      "deductible": 250.0,
+      "coverage_limit": 10000.0
+    }
+  },
+  "knowledge_base": [
+    {
+      "id": "kb1",
+      "topic": "deductible",
+      "text": "The deductible is subtracted from the approved claim amount before payout."
+    },
+    {
+      "id": "kb2",
+      "topic": "submission",
+      "text": "Claims must be submitted within 30 days of the incident with itemized receipts."
+    }
+  ]
+}

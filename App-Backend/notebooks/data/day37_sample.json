@@ -1,0 +1,26 @@
+{
+  "claims": {
+    "CLM-101": {
+      "policy_id": "POL-101",
+      "description": "Minor bumper repair after parking lot scrape.",
+      "amount": 850.0
+    },
+    "CLM-202": {
+      "policy_id": "POL-202",
+      "description": "Emergency hospital visit and lab tests.",
+      "amount": 4200.0
+    }
+  },
+  "sops": [
+    {
+      "id": "sop1",
+      "topic": "bumper",
+      "text": "Claims under $1000 with photo evidence qualify for fast-track review."
+    },
+    {
+      "id": "sop2",
+      "topic": "hospital",
+      "text": "Medical claims over $2500 require itemized hospital invoices and human sign-off."
+    }
+  ]
+}

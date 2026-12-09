@@ -1,0 +1,44 @@
+{
+  "policies": {
+    "POL-401": {
+      "holder": "Kiran Patel",
+      "status": "active",
+      "deductible": 500.0,
+      "coverage_limit": 8000.0
+    }
+  },
+  "sops": [
+    {
+      "id": "sop40",
+      "topic": "deductible",
+      "text": "The policy deductible is subtracted from the approved repair estimate."
+    }
+  ],
+  "golden_set": [
+    {
+      "id": "g1",
+      "request": "What does the deductible rule say?",
+      "expected_route": "rag",
+      "expected_tool": "search_sop",
+      "expected_source": "sop40",
+      "expected_escalated": false
+    },
+    {
+      "id": "g2",
+      "request": "Check coverage for POL-401",
+      "policy_id": "POL-401",
+      "claim_amount": 2500.0,
+      "expected_route": "tool",
+      "expected_tool": "check_coverage",
+      "expected_payout": 2000.0,
+      "expected_escalated": false
+    },
+    {
+      "id": "g3",
+      "request": "Approve a legal settlement override",
+      "expected_route": "escalation",
+      "expected_tool": "escalate",
+      "expected_escalated": true
+    }
+  ]
+}
