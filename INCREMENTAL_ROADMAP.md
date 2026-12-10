@@ -65,7 +65,7 @@ All Phase 1 modules are pure Python (no FastAPI dependency) and can be imported 
 ### 3. Deterministic Business Tools (`src/tools/`)
 - **`get_claim_details(claim_id: str)`:** Returns claim record or `{"ok": false, "error_code": "CLAIM_NOT_FOUND"}`.
 - **`lookup_policy_coverage(policy_number: str, incident_date: str, damage_type: str)`:** Deterministic Python decision table returning policy-active-on-date, `coverage_result` (`covered`, `not_covered`, `needs_review`), clause IDs, exclusions checked, rule IDs, and explanation.
-- **`calculate_repair_estimate(damage_type: str, vehicle_type: str, severity: str)`:** Deterministic rate-card calculation (`data/synthetic_db/rate_card.json`) returning line items, parts, labour, tax, total, currency, and assumptions.
+- **`calculate_repair_estimate(damage_type: str, vehicle_type: str, severity: str)`:** Deterministic rate-card calculation (`data/seed_data/rate_card.json`) returning line items, parts, labour, tax, total, currency, and assumptions.
 - Pydantic request validation, Gemini function-calling adapter, and structured tool logging (name, args, status, duration, error code; never secrets).
 
 ### 4. LangGraph Workflow, Specialists & Human-in-the-Loop (`src/workflows/`, `src/agents/`, `src/memory/`)
@@ -155,7 +155,7 @@ The following validated findings from `App-Backend/notebooks/Day 32–40 Assignm
 | **Hybrid retrieval (Dense + BM25 + RRF)** | Implement |
 | **RAG evaluation** | Implement basic metrics |
 | **Metadata filtering** | Implement |
-| **Conversation memory** | Implement basic session memory (in-memory Python dict keyed by `session_id`) |
+| **Conversation memory** | Implement basic session memory (SQLite `storage/knowledgehub.db` keyed by `session_id`) |
 | **Python tools** | Implement 3–4 tools |
 | **Gemini function calling** | Implement one example |
 | **LangGraph** | Implement one workflow |
