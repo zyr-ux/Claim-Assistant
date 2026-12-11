@@ -159,6 +159,7 @@ The following validated findings from `App-Backend/notebooks/Day 32–40 Assignm
 | **Python tools** | Implement 3–4 tools |
 | **Gemini function calling** | Implement one example |
 | **LangGraph** | Implement one workflow |
+| **Multi-agent system** | Demonstrate a simple specialist/coordinator pattern |
 | **Human-in-the-loop** | Implement one review checkpoint |
 | **FastAPI** | Implement |
 | **Testing and logging** | Implement baseline |
