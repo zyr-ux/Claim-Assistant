@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from knowledge_hub.workflows.claim_graph import build_claim_graph
-from knowledge_hub.workflows.review_flow import (
+from knowledge_hub.agents.assessment_agent.assessment_graph import build_claim_graph
+from knowledge_hub.agents.assessment_agent.review_flow import (
     resume_human_review,
     run_preliminary_assessment,
     submit_for_human_review,

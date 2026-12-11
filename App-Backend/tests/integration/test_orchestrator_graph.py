@@ -1,4 +1,4 @@
-from knowledge_hub.agents.orchestrator_graph import run_orchestrator
+from knowledge_hub.agents.orchestrator_agent.orchestrator_graph import run_orchestrator
 
 
 def test_orchestrator_routes_to_claim_agent() -> None:

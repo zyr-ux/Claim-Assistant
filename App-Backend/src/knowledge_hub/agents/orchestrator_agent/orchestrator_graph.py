@@ -8,11 +8,11 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from typing_extensions import TypedDict
 
-from knowledge_hub.agents.qa_graph import build_qa_graph
+from knowledge_hub.agents.qa_agent.qa_graph import build_qa_graph
 from knowledge_hub.config.settings import GEMINI_CHAT_MODEL
-from knowledge_hub.workflows.claim_graph import _DEFAULT_CHECKPOINTER, build_claim_graph
+from knowledge_hub.agents.assessment_agent.assessment_graph import _DEFAULT_CHECKPOINTER, build_claim_graph
 
-_ORCHESTRATOR_PROMPT = ChatPromptTemplate.from_messages(
+ORCHESTRATOR_PROMPT = ChatPromptTemplate.from_messages(
     [
         (
             "system",
@@ -62,7 +62,7 @@ def route_node(state: OrchestratorState) -> dict[str, Any]:
         }
 
     llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
-    messages = _ORCHESTRATOR_PROMPT.format_messages(prompt=state["prompt"])
+    messages = ORCHESTRATOR_PROMPT.format_messages(prompt=state["prompt"])
     response = llm.invoke(messages)
     decision = str(getattr(response, "content", response)).strip().lower()
     if "claim_assessment" in decision:

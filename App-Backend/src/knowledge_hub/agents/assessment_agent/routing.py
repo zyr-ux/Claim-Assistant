@@ -1,4 +1,4 @@
-from knowledge_hub.workflows.state import ClaimAssessmentState
+from knowledge_hub.agents.assessment_agent.state import ClaimAssessmentState
 
 
 def route_after_load(state: ClaimAssessmentState) -> str:

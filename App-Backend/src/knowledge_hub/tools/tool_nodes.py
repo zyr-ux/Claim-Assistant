@@ -2,10 +2,12 @@ from typing import Any
 
 from langchain_core.tools import tool
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langgraph.prebuilt import ToolNode
 
 from knowledge_hub.config.settings import GEMINI_CHAT_MODEL
 from knowledge_hub.tools.claims import get_claim_details
 from knowledge_hub.tools.estimates import calculate_repair_estimate
+from knowledge_hub.tools.knowledge import search_knowledge
 from knowledge_hub.tools.policy import lookup_policy_coverage
 
 
@@ -35,10 +37,36 @@ def tool_calculate_repair_estimate(damage_type: str, vehicle_type: str, severity
     )
 
 
+@tool
+def tool_search_knowledge(
+    query: str,
+    role: str = "claims_officer",
+    top_k: int = 5,
+    source_types: list[str] | None = None,
+) -> dict[str, Any]:
+    """Search the KnowledgeHub RAG knowledge base for policies, SOPs, and historical claims."""
+    return search_knowledge(
+        query=query,
+        role=role,
+        top_k=top_k,
+        source_types=source_types,
+    )
+
+
+CLAIM_TOOLS = [
+    tool_get_claim_details,
+    tool_lookup_policy_coverage,
+    tool_calculate_repair_estimate,
+]
+claim_tool_node = ToolNode(CLAIM_TOOLS)
+
+QA_TOOLS = [tool_search_knowledge]
+qa_tool_node = ToolNode(QA_TOOLS)
+
+
 def run_gemini_tool_example(prompt: str, llm_client: Any = None) -> Any:
     llm = llm_client
     if llm is None:
         llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
-    tools = [tool_get_claim_details, tool_lookup_policy_coverage, tool_calculate_repair_estimate]
-    llm_with_tools = llm.bind_tools(tools)
+    llm_with_tools = llm.bind_tools(CLAIM_TOOLS)
     return llm_with_tools.invoke(prompt)

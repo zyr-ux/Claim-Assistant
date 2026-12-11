@@ -5,7 +5,7 @@ from langgraph.types import Command
 
 from knowledge_hub.repositories.audit_repository import append_audit_event
 from knowledge_hub.repositories.review_repository import create_review_request, update_review_decision
-from knowledge_hub.workflows.claim_graph import build_claim_graph
+from knowledge_hub.agents.assessment_agent.assessment_graph import build_claim_graph
 
 
 def run_preliminary_assessment(

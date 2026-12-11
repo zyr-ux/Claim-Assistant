@@ -2,15 +2,17 @@ from typing import Any
 
 from langgraph.types import interrupt
 
-from knowledge_hub.agents.assessment_coordinator import coordinate_assessment
-from knowledge_hub.agents.evidence_specialist import analyze_evidence_findings
-from knowledge_hub.agents.policy_specialist import analyze_policy_findings
+from knowledge_hub.agents.assessment_agent.assessment_graph import (
+    analyze_evidence_findings,
+    analyze_policy_findings,
+    coordinate_assessment,
+)
 from knowledge_hub.rag.citations import extract_citations
 from knowledge_hub.retrieval.retriever import hybrid_retrieve
 from knowledge_hub.tools.claims import get_claim_details
 from knowledge_hub.tools.estimates import calculate_repair_estimate
 from knowledge_hub.tools.policy import lookup_policy_coverage
-from knowledge_hub.workflows.state import ClaimAssessmentState
+from knowledge_hub.agents.assessment_agent.state import ClaimAssessmentState
 
 
 def load_claim_node(state: ClaimAssessmentState) -> dict[str, Any]:
