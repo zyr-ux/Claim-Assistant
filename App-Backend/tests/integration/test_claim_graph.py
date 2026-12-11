@@ -1,0 +1,95 @@
+from pathlib import Path
+
+from knowledge_hub.workflows.claim_graph import build_claim_graph
+from knowledge_hub.workflows.review_flow import (
+    resume_human_review,
+    run_preliminary_assessment,
+    submit_for_human_review,
+)
+
+
+def test_claim_graph_not_found(tmp_path: Path) -> None:
+    db = tmp_path / "test_kh.db"
+    graph = build_claim_graph()
+    result = run_preliminary_assessment(
+        claim_id="CLM-9999",
+        thread_id="thread-not-found",
+        graph=graph,
+        db_path=db,
+    )
+    assert result["recommendation"] == "claim_not_found"
+    assert result["error"] == "CLAIM_NOT_FOUND"
+
+
+def test_claim_graph_hitl_interrupt_and_resume(tmp_path: Path) -> None:
+    db = tmp_path / "test_kh.db"
+    graph = build_claim_graph()
+    thread_id = "thread-clm-1001"
+
+    paused = run_preliminary_assessment(
+        claim_id="CLM-1001",
+        thread_id=thread_id,
+        graph=graph,
+        db_path=db,
+    )
+    assert paused["recommendation"] == "ready_for_human_review"
+    assert paused["human_decision"] is None
+
+    review = submit_for_human_review(
+        claim_id="CLM-1001",
+        thread_id=thread_id,
+        ai_recommendation=paused["recommendation"],
+        summary=paused["summary"],
+        idempotency_key="idem-clm-1001",
+        db_path=db,
+    )
+    resumed = resume_human_review(
+        review_id=review["review_id"],
+        thread_id=thread_id,
+        decision="approve",
+        reviewer_id="rev-01",
+        graph=graph,
+        db_path=db,
+    )
+    assert resumed["ok"] is True
+    assert resumed["workflow_state"]["human_decision"]["decision"] == "approve"
+
+
+def test_claim_graph_default_checkpointer_and_no_overwrite(tmp_path: Path) -> None:
+    db = tmp_path / "test_kh_default.db"
+    thread_id = "thread-default-cp-1001"
+
+    paused = run_preliminary_assessment(
+        claim_id="CLM-1001",
+        thread_id=thread_id,
+        db_path=db,
+    )
+    assert paused["recommendation"] == "ready_for_human_review"
+
+    review = submit_for_human_review(
+        claim_id="CLM-1001",
+        thread_id=thread_id,
+        ai_recommendation=paused["recommendation"],
+        summary=paused["summary"],
+        idempotency_key="idem-default-cp-1001",
+        db_path=db,
+    )
+    resumed = resume_human_review(
+        review_id=review["review_id"],
+        thread_id=thread_id,
+        decision="approve",
+        reviewer_id="rev-01",
+        db_path=db,
+    )
+    assert resumed["ok"] is True
+    assert resumed["workflow_state"]["human_decision"]["decision"] == "approve"
+
+    duplicate = resume_human_review(
+        review_id=review["review_id"],
+        thread_id=thread_id,
+        decision="override",
+        reviewer_id="rev-02",
+        reason="Should not overwrite",
+        db_path=db,
+    )
+    assert duplicate["ok"] is False
