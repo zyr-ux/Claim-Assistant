@@ -1,13 +1,16 @@
+import operator
 from pathlib import Path
-from typing import Any, cast
+from typing import Annotated, Any, cast
 
+from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from typing_extensions import TypedDict
 
 from knowledge_hub.config.settings import CHROMA_COLLECTION_NAME
-from knowledge_hub.memory.session_store import append_message, get_session_history
 from knowledge_hub.rag.answer_generator import generate_grounded_answer
 from knowledge_hub.retrieval.retriever import hybrid_retrieve
+
+_DEFAULT_QA_CHECKPOINTER = MemorySaver()
 
 
 class QAState(TypedDict):
@@ -16,6 +19,12 @@ class QAState(TypedDict):
     top_k: int
     source_types: list[str] | None
     session_id: str | None
+    collection_name: str
+    persist_dir: Path | None
+    embeddings_client: Any
+    llm_client: Any
+    corpus_chunks: list[dict[str, Any]] | None
+    messages: Annotated[list[dict[str, str]], operator.add]
     history_text: str
     chunks: list[dict[str, Any]]
     answer: str
@@ -31,10 +40,9 @@ def _format_history(messages: list[dict[str, str]]) -> str:
 
 
 def load_history_node(state: QAState) -> dict[str, Any]:
-    session_id = state.get("session_id")
-    if not session_id:
+    if not state.get("session_id"):
         return {"history_text": ""}
-    past_messages = get_session_history(session_id=session_id)
+    past_messages = state.get("messages", [])
     return {"history_text": _format_history(past_messages)}
 
 
@@ -44,7 +52,10 @@ def retrieve_node(state: QAState) -> dict[str, Any]:
         role=state.get("role", "claims_officer"),
         top_k=state.get("top_k", 5),
         source_types=state.get("source_types"),
-        collection_name=CHROMA_COLLECTION_NAME,
+        collection_name=state.get("collection_name", CHROMA_COLLECTION_NAME),
+        persist_dir=state.get("persist_dir"),
+        embeddings_client=state.get("embeddings_client"),
+        corpus_chunks=state.get("corpus_chunks"),
     )
     return {"chunks": chunks, "retrieved_count": len(chunks)}
 
@@ -54,11 +65,14 @@ def generate_node(state: QAState) -> dict[str, Any]:
         question=state["question"],
         chunks=state.get("chunks", []),
         history_text=state.get("history_text", ""),
+        llm_client=state.get("llm_client"),
     )
-    session_id = state.get("session_id")
-    if session_id:
-        append_message(session_id=session_id, role="user", content=state["question"])
-        append_message(session_id=session_id, role="assistant", content=answer_text)
+    new_messages: list[dict[str, str]] = []
+    if state.get("session_id"):
+        new_messages = [
+            {"role": "user", "content": state["question"]},
+            {"role": "assistant", "content": answer_text},
+        ]
 
     citation_dicts: list[dict[str, Any]] = []
     for citation in citations:
@@ -67,10 +81,11 @@ def generate_node(state: QAState) -> dict[str, Any]:
     return {
         "answer": answer_text,
         "citations": citation_dicts,
+        "messages": new_messages,
     }
 
 
-def build_qa_graph():
+def build_qa_graph(checkpointer: Any = None):
     graph = StateGraph(cast(Any, QAState))
     graph.add_node("load_history", load_history_node)
     graph.add_node("retrieve", retrieve_node)
@@ -80,7 +95,7 @@ def build_qa_graph():
     graph.add_edge("load_history", "retrieve")
     graph.add_edge("retrieve", "generate")
     graph.add_edge("generate", END)
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer or _DEFAULT_QA_CHECKPOINTER)
 
 
 def run_qa_graph(
@@ -89,9 +104,14 @@ def run_qa_graph(
     top_k: int = 5,
     source_types: list[str] | None = None,
     session_id: str | None = None,
+    collection_name: str = CHROMA_COLLECTION_NAME,
     persist_dir: Path | None = None,
+    embeddings_client: Any = None,
+    llm_client: Any = None,
+    corpus_chunks: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     compiled = build_qa_graph()
+    thread_id = session_id or "default"
     result = compiled.invoke(
         {
             "question": question,
@@ -99,12 +119,18 @@ def run_qa_graph(
             "top_k": top_k,
             "source_types": source_types,
             "session_id": session_id,
+            "collection_name": collection_name,
+            "persist_dir": persist_dir,
+            "embeddings_client": embeddings_client,
+            "llm_client": llm_client,
+            "corpus_chunks": corpus_chunks,
             "history_text": "",
             "chunks": [],
             "answer": "",
             "citations": [],
             "retrieved_count": 0,
-        }
+        },
+        config={"configurable": {"thread_id": thread_id}},
     )
     return {
         "question": question,

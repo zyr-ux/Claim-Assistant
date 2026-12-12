@@ -155,7 +155,7 @@ The following validated findings from `App-Backend/notebooks/Day 32–40 Assignm
 | **Hybrid retrieval (Dense + BM25 + RRF)** | Implement |
 | **RAG evaluation** | Implement basic metrics |
 | **Metadata filtering** | Implement |
-| **Conversation memory** | Implement basic session memory (SQLite `storage/knowledgehub.db` keyed by `session_id`) |
+| **Conversation memory** | Implement basic session memory via LangGraph checkpointer (`MemorySaver` / `SqliteSaver` keyed by `thread_id`) |
 | **Python tools** | Implement 3–4 tools |
 | **Gemini function calling** | Implement one example |
 | **LangGraph** | Implement one workflow |

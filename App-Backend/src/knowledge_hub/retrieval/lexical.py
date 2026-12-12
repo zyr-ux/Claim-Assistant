@@ -1,12 +1,41 @@
 from typing import Any
 
-from rank_bm25 import BM25Okapi
+from langchain_community.retrievers import BM25Retriever
+from langchain_core.documents import Document
 
+from knowledge_hub.retrieval.dense import _document_to_chunk_dict
 from knowledge_hub.retrieval.filters import filter_chunks_by_role_and_source
 
 
-def _tokenize(text: str) -> list[str]:
-    return text.lower().split()
+def build_lexical_retriever(
+    corpus_chunks: list[dict[str, Any]],
+    role: str,
+    top_k: int = 8,
+    source_types: list[str] | None = None,
+) -> BM25Retriever | None:
+    allowed_chunks = filter_chunks_by_role_and_source(
+        items=corpus_chunks,
+        role=role,
+        source_types=source_types,
+    )
+    if not allowed_chunks:
+        return None
+
+    documents: list[Document] = []
+    for chunk in allowed_chunks:
+        metadata = dict(chunk.get("metadata", {}))
+        chunk_id = str(chunk.get("chunk_id", ""))
+        if chunk_id and "chunk_id" not in metadata:
+            metadata["chunk_id"] = chunk_id
+        documents.append(
+            Document(
+                id=chunk_id,
+                page_content=str(chunk.get("text", "")),
+                metadata=metadata,
+            )
+        )
+
+    return BM25Retriever.from_documents(documents, k=top_k)
 
 
 def lexical_search(
@@ -16,35 +45,17 @@ def lexical_search(
     top_k: int = 8,
     source_types: list[str] | None = None,
 ) -> list[dict[str, Any]]:
-    allowed_chunks = filter_chunks_by_role_and_source(
-        items=corpus_chunks,
+    retriever = build_lexical_retriever(
+        corpus_chunks=corpus_chunks,
         role=role,
+        top_k=top_k,
         source_types=source_types,
     )
-    if not allowed_chunks:
+    if retriever is None:
         return []
 
-    tokenized_corpus: list[list[str]] = []
-    for chunk in allowed_chunks:
-        tokenized_corpus.append(_tokenize(str(chunk.get("text", ""))))
-
-    bm25 = BM25Okapi(tokenized_corpus)
-    scores = bm25.get_scores(_tokenize(query))
-
-    scored_items: list[tuple[float, int]] = []
-    for index, score in enumerate(scores):
-        scored_items.append((float(score), index))
-
-    def _by_score(pair: tuple[float, int]) -> float:
-        return pair[0]
-
-    scored_items.sort(key=_by_score, reverse=True)
-
+    docs = retriever.invoke(query)
     results: list[dict[str, Any]] = []
-    for score, index in scored_items[:top_k]:
-        if score <= 0.0:
-            continue
-        item = dict(allowed_chunks[index])
-        item["score"] = score
-        results.append(item)
+    for doc in docs:
+        results.append(_document_to_chunk_dict(doc))
     return results

@@ -1,11 +1,69 @@
 from pathlib import Path
 from typing import Any
 
+import chromadb
+from langchain_community.vectorstores import Chroma
+from langchain_core.documents import Document
+from langchain_core.vectorstores import VectorStoreRetriever
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
-from knowledge_hub.config.database import get_chroma_collection
-from knowledge_hub.config.settings import CHROMA_COLLECTION_NAME, GEMINI_EMBEDDING_MODEL
+from knowledge_hub.config.settings import CHROMA_COLLECTION_NAME, CHROMA_DIR, GEMINI_EMBEDDING_MODEL
 from knowledge_hub.retrieval.filters import build_chroma_where_filter
+
+
+def _document_to_chunk_dict(doc: Document, score: float | None = None) -> dict[str, Any]:
+    metadata = dict(doc.metadata)
+    chunk_id = doc.id
+    if not chunk_id:
+        chunk_id = str(metadata.get("chunk_id", ""))
+    if not chunk_id:
+        document_id = str(metadata.get("document_id", ""))
+        chunk_index = metadata.get("chunk_index", 0)
+        chunk_id = f"{document_id}-chunk-{chunk_index}"
+
+    item: dict[str, Any] = {
+        "chunk_id": chunk_id,
+        "text": doc.page_content,
+        "metadata": metadata,
+    }
+    if score is not None:
+        item["score"] = score
+    return item
+
+
+def build_dense_retriever(
+    role: str,
+    top_k: int = 8,
+    source_types: list[str] | None = None,
+    collection_name: str = CHROMA_COLLECTION_NAME,
+    persist_dir: Path | None = None,
+    embeddings_client: Any = None,
+) -> VectorStoreRetriever | None:
+    where_filter = build_chroma_where_filter(role=role, source_types=source_types)
+    if where_filter is None:
+        return None
+
+    target_dir = persist_dir
+    if target_dir is None:
+        target_dir = CHROMA_DIR
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    embedder = embeddings_client
+    if embedder is None:
+        embedder = GoogleGenerativeAIEmbeddings(model=GEMINI_EMBEDDING_MODEL)
+
+    client = chromadb.PersistentClient(path=str(target_dir))
+    vectorstore = Chroma(
+        client=client,
+        collection_name=collection_name,
+        embedding_function=embedder,
+    )
+    return vectorstore.as_retriever(
+        search_kwargs={
+            "k": top_k,
+            "filter": where_filter,
+        }
+    )
 
 
 def dense_search(
@@ -17,37 +75,19 @@ def dense_search(
     persist_dir: Path | None = None,
     embeddings_client: Any = None,
 ) -> list[dict[str, Any]]:
-    where_filter = build_chroma_where_filter(role=role, source_types=source_types)
-    if where_filter is None:
+    retriever = build_dense_retriever(
+        role=role,
+        top_k=top_k,
+        source_types=source_types,
+        collection_name=collection_name,
+        persist_dir=persist_dir,
+        embeddings_client=embeddings_client,
+    )
+    if retriever is None:
         return []
 
-    embedder = embeddings_client
-    if embedder is None:
-        embedder = GoogleGenerativeAIEmbeddings(model=GEMINI_EMBEDDING_MODEL)
-
-    query_vector = embedder.embed_query(query)
-    collection = get_chroma_collection(collection_name=collection_name, persist_dir=persist_dir)
-    raw = collection.query(
-        query_embeddings=[query_vector],
-        n_results=top_k,
-        where=where_filter,
-        include=["documents", "metadatas", "distances"],
-    )
-
-    ids_list = raw.get("ids", [[]])[0]
-    docs_list = raw.get("documents", [[]])[0]
-    metas_list = raw.get("metadatas", [[]])[0]
-    distances_list = raw.get("distances", [[]])[0]
-
+    docs = retriever.invoke(query)
     results: list[dict[str, Any]] = []
-    for index, chunk_id in enumerate(ids_list):
-        distance = float(distances_list[index])
-        results.append(
-            {
-                "chunk_id": chunk_id,
-                "text": docs_list[index],
-                "metadata": metas_list[index],
-                "score": 1.0 / (1.0 + distance),
-            }
-        )
+    for doc in docs:
+        results.append(_document_to_chunk_dict(doc))
     return results

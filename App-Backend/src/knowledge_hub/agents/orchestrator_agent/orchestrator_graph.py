@@ -84,6 +84,7 @@ def route_after_classify(state: OrchestratorState) -> str:
 
 def qa_agent_node(state: OrchestratorState) -> dict[str, Any]:
     qa_graph = build_qa_graph()
+    thread_id = state.get("session_id") or state.get("thread_id", "default")
     qa_result = qa_graph.invoke(
         {
             "question": state["prompt"],
@@ -96,7 +97,8 @@ def qa_agent_node(state: OrchestratorState) -> dict[str, Any]:
             "answer": "",
             "citations": [],
             "retrieved_count": 0,
-        }
+        },
+        config={"configurable": {"thread_id": thread_id}},
     )
     return {
         "result": {

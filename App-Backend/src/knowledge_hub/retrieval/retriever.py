@@ -1,6 +1,8 @@
 from pathlib import Path
 from typing import Any
 
+from langchain_core.retrievers import BaseRetriever
+
 from knowledge_hub.cache.retrieval_cache import (
     get_cached_corpus,
     get_cached_retrieval,
@@ -9,9 +11,9 @@ from knowledge_hub.cache.retrieval_cache import (
 )
 from knowledge_hub.config.database import get_chroma_collection
 from knowledge_hub.config.settings import CHROMA_COLLECTION_NAME, CHROMA_DIR
-from knowledge_hub.retrieval.dense import dense_search
-from knowledge_hub.retrieval.fusion import reciprocal_rank_fusion
-from knowledge_hub.retrieval.lexical import lexical_search
+from knowledge_hub.retrieval.dense import build_dense_retriever
+from knowledge_hub.retrieval.fusion import ensemble_retrieve
+from knowledge_hub.retrieval.lexical import build_lexical_retriever
 
 
 def _load_corpus_from_chroma(
@@ -74,8 +76,8 @@ def hybrid_retrieve(
         if cached_results is not None:
             return cached_results
 
-    dense_results = dense_search(
-        query=query,
+    retrievers: list[BaseRetriever] = []
+    dense_retriever = build_dense_retriever(
         role=role,
         top_k=8,
         source_types=source_types,
@@ -83,6 +85,8 @@ def hybrid_retrieve(
         persist_dir=persist_dir,
         embeddings_client=embeddings_client,
     )
+    if dense_retriever is not None:
+        retrievers.append(dense_retriever)
 
     chunks = corpus_chunks
     if chunks is None:
@@ -91,18 +95,20 @@ def hybrid_retrieve(
             persist_dir=persist_dir,
         )
 
-    lexical_results = lexical_search(
-        query=query,
+    lexical_retriever = build_lexical_retriever(
         corpus_chunks=chunks,
         role=role,
         top_k=8,
         source_types=source_types,
     )
+    if lexical_retriever is not None:
+        retrievers.append(lexical_retriever)
 
-    fused = reciprocal_rank_fusion(
-        ranked_lists=[dense_results, lexical_results],
-        k=60,
+    fused = ensemble_retrieve(
+        retrievers=retrievers,
+        query=query,
         top_k=top_k,
+        c=60,
     )
     if corpus_chunks is None:
         set_cached_retrieval(retrieval_key, fused)

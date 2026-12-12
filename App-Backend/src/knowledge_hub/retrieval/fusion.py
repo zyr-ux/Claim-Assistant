@@ -1,5 +1,41 @@
 from typing import Any
 
+from langchain_classic.retrievers.ensemble import EnsembleRetriever
+from langchain_core.documents import Document
+from langchain_core.retrievers import BaseRetriever
+
+from knowledge_hub.retrieval.dense import _document_to_chunk_dict
+
+
+def ensemble_retrieve(
+    retrievers: list[BaseRetriever],
+    query: str,
+    top_k: int = 8,
+    weights: list[float] | None = None,
+    c: int = 60,
+) -> list[dict[str, Any]]:
+    if not retrievers:
+        return []
+
+    retriever_weights = weights
+    if retriever_weights is None:
+        equal_weight = 1.0 / len(retrievers)
+        retriever_weights = []
+        for _ in retrievers:
+            retriever_weights.append(equal_weight)
+
+    ensemble = EnsembleRetriever(
+        retrievers=retrievers,
+        weights=retriever_weights,
+        c=c,
+    )
+    docs: list[Document] = ensemble.invoke(query)
+
+    results: list[dict[str, Any]] = []
+    for doc in docs[:top_k]:
+        results.append(_document_to_chunk_dict(doc))
+    return results
+
 
 def reciprocal_rank_fusion(
     ranked_lists: list[list[dict[str, Any]]],
