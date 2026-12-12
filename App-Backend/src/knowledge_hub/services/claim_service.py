@@ -5,6 +5,7 @@ from typing import Any
 from knowledge_hub.agents.assessment_agent.assessment_graph import build_claim_graph
 from knowledge_hub.agents.assessment_agent.review_flow import run_preliminary_assessment
 from knowledge_hub.agents.assessment_agent.state import build_initial_claim_state
+from knowledge_hub.observability.progress_events import map_graph_update_to_event
 from knowledge_hub.tools.claims import get_claim_details
 
 
@@ -63,7 +64,6 @@ def stream_claim_assessment(
     config = {"configurable": {"thread_id": thread_id.strip()}}
     for update in compiled.stream(initial_state, config=config, stream_mode="updates"):
         for node_name, payload in update.items():
-            yield {
-                "node": node_name,
-                "update": payload,
-            }
+            event_info = map_graph_update_to_event(node_name, payload)
+            event_info["update"] = payload
+            yield event_info
