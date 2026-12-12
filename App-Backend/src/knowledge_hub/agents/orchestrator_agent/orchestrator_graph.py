@@ -8,9 +8,10 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from typing_extensions import TypedDict
 
+from knowledge_hub.agents.assessment_agent.assessment_graph import _DEFAULT_CHECKPOINTER, build_claim_graph
+from knowledge_hub.agents.assessment_agent.state import build_initial_claim_state
 from knowledge_hub.agents.qa_agent.qa_graph import build_qa_graph
 from knowledge_hub.config.settings import GEMINI_CHAT_MODEL
-from knowledge_hub.agents.assessment_agent.assessment_graph import _DEFAULT_CHECKPOINTER, build_claim_graph
 
 ORCHESTRATOR_PROMPT = ChatPromptTemplate.from_messages(
     [
@@ -116,23 +117,11 @@ def claim_agent_node(state: OrchestratorState) -> dict[str, Any]:
     claim_id = state.get("claim_id") or ""
     thread_id = state.get("thread_id", "default")
     claim_result = claim_graph.invoke(
-        {
-            "claim_id": claim_id,
-            "role": state.get("role", "claims_officer"),
-            "step_count": 0,
-            "max_steps": 10,
-            "claim": None,
-            "policy_check": None,
-            "estimate": None,
-            "policy_findings": None,
-            "evidence_findings": None,
-            "recommendation": "",
-            "summary": "",
-            "citations": [],
-            "human_decision": None,
-            "events": [],
-            "error": None,
-        },
+        build_initial_claim_state(
+            claim_id=claim_id,
+            role=state.get("role", "claims_officer"),
+            max_steps=10,
+        ),
         config={"configurable": {"thread_id": thread_id}},
     )
     return {

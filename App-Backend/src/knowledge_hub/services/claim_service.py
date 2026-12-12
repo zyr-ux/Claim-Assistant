@@ -1,0 +1,69 @@
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+from knowledge_hub.agents.assessment_agent.assessment_graph import build_claim_graph
+from knowledge_hub.agents.assessment_agent.review_flow import run_preliminary_assessment
+from knowledge_hub.agents.assessment_agent.state import build_initial_claim_state
+from knowledge_hub.tools.claims import get_claim_details
+
+
+def fetch_claim_details(claim_id: str, seed_dir: Path | None = None) -> dict[str, Any]:
+    return get_claim_details(claim_id=claim_id, seed_dir=seed_dir)
+
+
+def assess_claim(
+    claim_id: str,
+    thread_id: str,
+    role: str = "claims_officer",
+    max_steps: int = 10,
+    graph: Any = None,
+    db_path: Path | None = None,
+) -> dict[str, Any]:
+    if not claim_id.strip():
+        return {"ok": False, "error_code": "INVALID_INPUT", "message": "claim_id must be non-empty"}
+    if not thread_id.strip():
+        return {"ok": False, "error_code": "INVALID_INPUT", "message": "thread_id must be non-empty"}
+
+    result = run_preliminary_assessment(
+        claim_id=claim_id.strip(),
+        thread_id=thread_id.strip(),
+        role=role,
+        max_steps=max_steps,
+        graph=graph,
+        db_path=db_path,
+    )
+    if result.get("error"):
+        result["ok"] = False
+    else:
+        result["ok"] = True
+    return result
+
+
+def stream_claim_assessment(
+    claim_id: str,
+    thread_id: str,
+    role: str = "claims_officer",
+    max_steps: int = 10,
+    graph: Any = None,
+) -> Iterator[dict[str, Any]]:
+    if not claim_id.strip() or not thread_id.strip():
+        yield {"event": "failed", "error_code": "INVALID_INPUT", "message": "claim_id and thread_id are required"}
+        return
+
+    compiled = graph
+    if compiled is None:
+        compiled = build_claim_graph()
+
+    initial_state = build_initial_claim_state(
+        claim_id=claim_id.strip(),
+        role=role,
+        max_steps=max_steps,
+    )
+    config = {"configurable": {"thread_id": thread_id.strip()}}
+    for update in compiled.stream(initial_state, config=config, stream_mode="updates"):
+        for node_name, payload in update.items():
+            yield {
+                "node": node_name,
+                "update": payload,
+            }

@@ -3,9 +3,10 @@ from typing import Any
 
 from langgraph.types import Command
 
+from knowledge_hub.agents.assessment_agent.assessment_graph import build_claim_graph
+from knowledge_hub.agents.assessment_agent.state import build_initial_claim_state
 from knowledge_hub.repositories.audit_repository import append_audit_event
 from knowledge_hub.repositories.review_repository import create_review_request, update_review_decision
-from knowledge_hub.agents.assessment_agent.assessment_graph import build_claim_graph
 
 
 def run_preliminary_assessment(
@@ -20,23 +21,11 @@ def run_preliminary_assessment(
     if compiled is None:
         compiled = build_claim_graph()
 
-    initial_state = {
-        "claim_id": claim_id,
-        "role": role,
-        "step_count": 0,
-        "max_steps": max_steps,
-        "claim": None,
-        "policy_check": None,
-        "estimate": None,
-        "policy_findings": None,
-        "evidence_findings": None,
-        "recommendation": "",
-        "summary": "",
-        "citations": [],
-        "human_decision": None,
-        "events": [],
-        "error": None,
-    }
+    initial_state = build_initial_claim_state(
+        claim_id=claim_id,
+        role=role,
+        max_steps=max_steps,
+    )
     config = {"configurable": {"thread_id": thread_id}}
     result = compiled.invoke(initial_state, config=config)
 

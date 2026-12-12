@@ -1,0 +1,79 @@
+from pathlib import Path
+from typing import Any
+
+from knowledge_hub.config.settings import CHROMA_COLLECTION_NAME
+from knowledge_hub.ingestion.chunking import chunk_documents
+from knowledge_hub.ingestion.indexer import index_documents, reindex_document
+from knowledge_hub.ingestion.loaders import load_documents
+from knowledge_hub.ingestion.metadata import validate_metadata
+from knowledge_hub.ingestion.normalizer import normalise_documents
+from knowledge_hub.rag.chain import answer_knowledge_query
+
+
+def ingest_knowledge_corpus(
+    data_dir: Path | None = None,
+    metadata_path: Path | None = None,
+    collection_name: str = CHROMA_COLLECTION_NAME,
+    persist_dir: Path | None = None,
+    embeddings_client: Any = None,
+    document_id: str | None = None,
+) -> dict[str, Any]:
+    raw_docs, report = load_documents(data_dir=data_dir, metadata_path=metadata_path)
+    normalised = normalise_documents(raw_docs)
+    valid_docs, metadata_errors = validate_metadata(normalised)
+    chunks = chunk_documents(valid_docs)
+
+    if document_id:
+        indexed_count = reindex_document(
+            document_id=document_id,
+            chunks=chunks,
+            collection_name=collection_name,
+            persist_dir=persist_dir,
+            embeddings_client=embeddings_client,
+        )
+    else:
+        indexed_count = index_documents(
+            chunks=chunks,
+            collection_name=collection_name,
+            persist_dir=persist_dir,
+            embeddings_client=embeddings_client,
+        )
+
+    return {
+        "ok": True,
+        "indexed_chunks": indexed_count,
+        "valid_documents": len(valid_docs),
+        "metadata_errors": metadata_errors,
+        "report": report.model_dump(),
+    }
+
+
+def query_knowledge_base(
+    question: str,
+    role: str = "claims_officer",
+    top_k: int = 5,
+    source_types: list[str] | None = None,
+    session_id: str | None = None,
+    collection_name: str = CHROMA_COLLECTION_NAME,
+    persist_dir: Path | None = None,
+    embeddings_client: Any = None,
+    llm_client: Any = None,
+    corpus_chunks: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    if not question.strip():
+        return {"ok": False, "error_code": "INVALID_INPUT", "message": "question must be non-empty"}
+
+    result = answer_knowledge_query(
+        question=question.strip(),
+        role=role,
+        top_k=top_k,
+        source_types=source_types,
+        session_id=session_id,
+        collection_name=collection_name,
+        persist_dir=persist_dir,
+        embeddings_client=embeddings_client,
+        llm_client=llm_client,
+        corpus_chunks=corpus_chunks,
+    )
+    result["ok"] = True
+    return result
