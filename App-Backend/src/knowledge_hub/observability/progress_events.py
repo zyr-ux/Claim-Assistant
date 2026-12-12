@@ -10,7 +10,18 @@ NODE_EVENT_MAP = {
 }
 
 
-def map_graph_update_to_event(node_name: str, payload: dict[str, Any]) -> dict[str, Any]:
+def map_graph_update_to_event(node_name: str, payload: Any) -> dict[str, Any]:
+    if node_name == "__interrupt__" or not isinstance(payload, dict):
+        event_name = "review_required"
+        if node_name != "__interrupt__":
+            event_name = NODE_EVENT_MAP.get(node_name, node_name)
+        return {
+            "event": event_name,
+            "node": node_name,
+            "recommendation": None,
+            "error": None,
+        }
+
     event_name = NODE_EVENT_MAP.get(node_name, node_name)
     if payload.get("error"):
         event_name = "failed"

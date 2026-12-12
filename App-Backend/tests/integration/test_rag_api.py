@@ -1,0 +1,273 @@
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from knowledge_hub.api.main import create_app
+
+
+def _make_client() -> TestClient:
+    return TestClient(create_app())
+
+
+def test_health_and_correlation_id(monkeypatch: Any, tmp_path: Path) -> None:
+    db_file = tmp_path / "health.db"
+
+    def _stub_sqlite() -> sqlite3.Connection:
+        conn = sqlite3.connect(str(db_file))
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    class _StubCollection:
+        def count(self) -> int:
+            return 0
+
+    def _stub_chroma() -> _StubCollection:
+        return _StubCollection()
+
+    monkeypatch.setattr("knowledge_hub.api.main.get_sqlite_connection", _stub_sqlite)
+    monkeypatch.setattr("knowledge_hub.api.main.get_chroma_collection", _stub_chroma)
+
+    client = _make_client()
+    response = client.get("/health", headers={"X-Correlation-Id": "corr-123"})
+    assert response.status_code == 200
+    assert response.headers["X-Correlation-Id"] == "corr-123"
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["sqlite_ready"] is True
+    assert body["chroma_ready"] is True
+
+
+def test_ingest_documents_route(monkeypatch: Any) -> None:
+    captured: dict[str, Any] = {}
+
+    def _stub_ingest(document_id: str | None = None) -> dict[str, Any]:
+        captured["document_id"] = document_id
+        return {"ok": True, "indexed_chunks": 12, "valid_documents": 3, "metadata_errors": []}
+
+    monkeypatch.setattr("knowledge_hub.api.routes.documents.ingest_knowledge_corpus", _stub_ingest)
+
+    client = _make_client()
+    res_all = client.post("/documents/ingest")
+    assert res_all.status_code == 200
+    assert res_all.json()["indexed_chunks"] == 12
+    assert captured["document_id"] is None
+
+    res_one = client.post("/documents/ingest", json={"document_id": "POL-001"})
+    assert res_one.status_code == 200
+    assert captured["document_id"] == "POL-001"
+
+    forbidden = client.post("/documents/ingest", headers={"X-User-Role": "guest"})
+    assert forbidden.status_code == 403
+
+
+def test_knowledge_query_route_and_role_guard(monkeypatch: Any) -> None:
+    captured: dict[str, Any] = {}
+
+    def _stub_query(
+        question: str,
+        role: str = "claims_officer",
+        top_k: int = 5,
+        source_types: list[str] | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
+        if not question.strip():
+            return {"ok": False, "error_code": "INVALID_INPUT", "message": "question must be non-empty"}
+        captured["role"] = role
+        captured["session_id"] = session_id
+        captured["top_k"] = top_k
+        captured["source_types"] = source_types
+        return {"ok": True, "answer": "Covered under POL-001.", "citations": []}
+
+    monkeypatch.setattr("knowledge_hub.api.routes.knowledge.query_knowledge_base", _stub_query)
+
+    client = _make_client()
+
+    forbidden = client.post(
+        "/knowledge/query",
+        json={"question": "Is theft covered?"},
+        headers={"X-User-Role": "external_guest"},
+    )
+    assert forbidden.status_code == 403
+
+    invalid = client.post(
+        "/knowledge/query",
+        json={"question": "   "},
+        headers={"X-User-Role": "claims_officer"},
+    )
+    assert invalid.status_code == 400
+
+    ok_res = client.post(
+        "/knowledge/query",
+        json={"question": "Is theft covered?", "source_types": ["policy"], "top_k": 3},
+        headers={"X-User-Role": "claims_reviewer", "X-Session-Id": "sess-99"},
+    )
+    assert ok_res.status_code == 200
+    assert ok_res.json()["answer"] == "Covered under POL-001."
+    assert captured["role"] == "claims_reviewer"
+    assert captured["session_id"] == "sess-99"
+    assert captured["top_k"] == 3
+    assert captured["source_types"] == ["policy"]
+
+
+def test_claim_details_and_preliminary_assessment_routes(monkeypatch: Any, tmp_path: Path) -> None:
+    db_file = tmp_path / "api_claims.db"
+
+    def _temp_sqlite(db_path: Path | None = None) -> sqlite3.Connection:
+        target = db_path
+        if target is None:
+            target = db_file
+        conn = sqlite3.connect(str(target))
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def _empty_retrieve(**kwargs: Any) -> list[dict[str, Any]]:
+        del kwargs
+        return []
+
+    monkeypatch.setattr("knowledge_hub.repositories.audit_repository.get_sqlite_connection", _temp_sqlite)
+    monkeypatch.setattr("knowledge_hub.agents.assessment_agent.nodes.hybrid_retrieve", _empty_retrieve)
+
+    client = _make_client()
+
+    found = client.get("/claims/CLM-1001")
+    assert found.status_code == 200
+    assert found.json()["claim_id"] == "CLM-1001"
+
+    missing = client.get("/claims/CLM-9999")
+    assert missing.status_code == 404
+
+    missing_assess = client.post(
+        "/claims/CLM-9999/preliminary-assessment",
+        json={"thread_id": "thr-missing", "stream": False},
+    )
+    assert missing_assess.status_code == 404
+
+    assessed = client.post(
+        "/claims/CLM-1001/preliminary-assessment",
+        json={"thread_id": "thr-real-1", "max_steps": 10, "stream": False},
+    )
+    assert assessed.status_code == 200
+    assert assessed.json()["recommendation"] == "ready_for_human_review"
+
+    streamed = client.post(
+        "/claims/CLM-1001/preliminary-assessment",
+        json={"thread_id": "thr-real-stream-1", "stream": True},
+    )
+    assert streamed.status_code == 200
+    lines = streamed.text.strip().splitlines()
+    assert len(lines) >= 5
+    event_names = []
+    for line in lines:
+        event_names.append(json.loads(line)["event"])
+    assert event_names[0] == "claim_loaded"
+    assert "review_required" in event_names
+
+
+def test_review_lifecycle_and_audit_routes(monkeypatch: Any, tmp_path: Path) -> None:
+    db_file = tmp_path / "api_reviews.db"
+
+    def _temp_sqlite(db_path: Path | None = None) -> sqlite3.Connection:
+        target = db_path
+        if target is None:
+            target = db_file
+        conn = sqlite3.connect(str(target))
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    class _StubGraph:
+        def invoke(self, state: Any, config: dict[str, Any] | None = None) -> dict[str, Any]:
+            del state, config
+            return {"human_decision": {"decision": "approve"}, "recommendation": "approved"}
+
+    def _stub_build_graph() -> _StubGraph:
+        return _StubGraph()
+
+    monkeypatch.setattr("knowledge_hub.repositories.review_repository.get_sqlite_connection", _temp_sqlite)
+    monkeypatch.setattr("knowledge_hub.repositories.audit_repository.get_sqlite_connection", _temp_sqlite)
+    monkeypatch.setattr("knowledge_hub.agents.assessment_agent.review_flow.build_claim_graph", _stub_build_graph)
+
+    client = _make_client()
+
+    missing_claim_review = client.post(
+        "/claims/CLM-9999/submit-for-review",
+        json={
+            "thread_id": "thr-missing",
+            "ai_recommendation": "ready_for_human_review",
+            "summary": "Unknown",
+            "idempotency_key": "idem-missing",
+        },
+        headers={"X-User-Role": "claims_officer"},
+    )
+    assert missing_claim_review.status_code == 404
+
+    submit_res = client.post(
+        "/claims/CLM-1004/submit-for-review",
+        json={
+            "thread_id": "thr-1004",
+            "ai_recommendation": "ready_for_human_review",
+            "summary": "All checks passed.",
+            "idempotency_key": "idem-1004-1",
+        },
+        headers={"X-User-Role": "claims_officer"},
+    )
+    assert submit_res.status_code == 200
+    review_id = submit_res.json()["review"]["review_id"]
+
+    dup_res = client.post(
+        "/claims/CLM-1004/submit-for-review",
+        json={
+            "thread_id": "thr-1004",
+            "ai_recommendation": "ready_for_human_review",
+            "summary": "All checks passed.",
+            "idempotency_key": "idem-1004-1",
+        },
+        headers={"X-User-Role": "claims_officer"},
+    )
+    assert dup_res.status_code == 200
+    assert dup_res.json()["review"]["review_id"] == review_id
+
+    get_rev = client.get(f"/reviews/{review_id}")
+    assert get_rev.status_code == 200
+    assert get_rev.json()["review"]["status"] == "pending"
+
+    officer_denied = client.post(
+        f"/reviews/{review_id}/decision",
+        json={"decision": "approve", "reviewer_id": "off-1"},
+        headers={"X-User-Role": "claims_officer"},
+    )
+    assert officer_denied.status_code == 403
+
+    missing_reason = client.post(
+        f"/reviews/{review_id}/decision",
+        json={"decision": "override", "reviewer_id": "rev-1"},
+        headers={"X-User-Role": "claims_reviewer"},
+    )
+    assert missing_reason.status_code == 422
+
+    approved = client.post(
+        f"/reviews/{review_id}/decision",
+        json={"decision": "approve", "reviewer_id": "rev-1", "reason": "Confirmed"},
+        headers={"X-User-Role": "claims_reviewer"},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["review"]["status"] == "completed"
+
+    missing_review = client.post(
+        "/reviews/REV-UNKNOWN/decision",
+        json={"decision": "approve", "reviewer_id": "rev-1"},
+        headers={"X-User-Role": "claims_reviewer"},
+    )
+    assert missing_review.status_code == 404
+
+    audit_res = client.get("/cases/CLM-1004/audit")
+    assert audit_res.status_code == 200
+    events = audit_res.json()["events"]
+    assert len(events) >= 2
+    event_types = []
+    for item in events:
+        event_types.append(item["event_type"])
+    assert "review_requested" in event_types
+    assert "review_decision" in event_types
