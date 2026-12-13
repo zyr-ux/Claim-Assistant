@@ -18,7 +18,7 @@ KnowledgeHub is an internal motor insurance claims decision-support platform for
 1. **Create root `.env`** from [`.env.example`](.env.example) and set your `GEMINI_API_KEY`.
 2. **Start both services** from the repository root:
    ```powershell
-   docker compose up --build
+   docker compose up -d --build
    ```
    - On first boot, the backend automatically runs [`ingest_all.py --if-empty`](App-Backend/scripts/ingest_all.py) to populate ChromaDB before starting `uvicorn` on port `8123`.
    - The frontend waits for `backend` (`/health`) to become healthy and starts Streamlit on port `8124`.
