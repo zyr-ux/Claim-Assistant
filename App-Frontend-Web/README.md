@@ -1,27 +1,39 @@
 # KnowledgeHub Web UI (`App-Frontend-Web`)
 
-Streamlit showcase UI for **KnowledgeHub** (Northstar Assurance Motor Claims Assistant), consuming the FastAPI backend in `App-Backend/`.
+Streamlit frontend for **KnowledgeHub** (Northstar Assurance). For component layout and state/API details, see [ARCHITECTURE.md](./ARCHITECTURE.md).
 
-## Features
-- **Top Role Switcher & Health Bar:** Switch between `Claims Officer` and `Claims Reviewer`, inspect live `SQLite`/`ChromaDB` readiness, and view `X-Correlation-Id` trace IDs.
-- **SQLite Thread Sidebar:** Persistent `Previous Threads` list (`storage/ui_threads.db`) with **Chat** and **Assessment** creation buttons plus **Reviewer Queue & Audit** navigation.
-- **Knowledge Base Q&A Chat:** Multi-turn grounded chat with `source_types` filtering, `top_k` control, applied access-level visibility, abstention highlights, and expandable citations.
-- **Claim Assessment (`CLM-1004` Demo):** Claim selector, live NDJSON streaming progress, Policy/Evidence/Repair Estimate breakdown cards, and idempotent review submission.
-- **Reviewer Queue & Audit Timeline:** Pending review queue with `approve`, `override` (reason required), and `request_more_information` actions, plus append-only case audit timelines.
+## Prerequisites
 
-## Running Locally
+- Python `3.12+` and [`uv`](https://docs.astral.sh/uv/) (managed from the [root project](../pyproject.toml))
+- The FastAPI backend running on `http://127.0.0.1:8123` (override via `KNOWLEDGEHUB_API_URL` in the root `.env`)
 
-1. Start the FastAPI backend from `App-Backend/`:
+## Quick Start (from repo root)
+
 ```powershell
-uv run --directory App-Backend uvicorn knowledge_hub.api.main:app --host 127.0.0.1 --port 8000
+# 1. Install dependencies (if not already done)
+uv sync
+
+# 2. Start the Streamlit UI
+uv run streamlit run App-Frontend-Web/src/knowledge_hub_web/app.py --server.port 8124
 ```
 
-2. Start the Streamlit UI from `App-Frontend-Web/`:
+Open `http://127.0.0.1:8124` in your browser.
+
+Or run both services together via Docker Compose from the repo root (`docker compose up --build`), where `frontend` connects to `http://backend:8123` automatically.
+
+## Using the UI
+
+- **Role Switcher (Top Bar)**: Toggle between **Claims Officer** and **Claims Reviewer** without signing in; check live backend `SQLite`/`ChromaDB` health or trigger document ingestion.
+- **Chat**: Ask policy/SOP questions with source-type filters and expandable citations.
+- **Claim Assessment**: Pick a seeded claim (e.g. `CLM-1004`) to stream live assessment progress and submit for human review.
+- **Reviewer Queue & Audit**: Approve, override (with reason), or request more info on pending reviews, and inspect case audit timelines.
+
+## Development & Tests (from repo root)
+
 ```powershell
-uv run --directory App-Frontend-Web streamlit run src/knowledge_hub_web/app.py
+uv run pytest App-Frontend-Web/tests
+uv run ruff check App-Frontend-Web/src App-Frontend-Web/tests
+uv run ty check App-Frontend-Web/src App-Frontend-Web/tests
 ```
 
-3. Run UI unit tests:
-```powershell
-uv run --directory App-Frontend-Web pytest
-```
+Local UI threads are stored in `storage/ui_threads.db` (auto-created at runtime, gitignored).
