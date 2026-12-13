@@ -1,0 +1,43 @@
+# Git & IDE
+.git/
+.gitignore
+.vscode/
+.idea/
+
+# Python virtual environments & caches
+.venv/
+.venv-windows/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Environment & secrets (passed at runtime via docker-compose / env_file)
+.env
+.env.*
+!.env.example
+App-Backend/.env
+App-Backend/.env.*
+!App-Backend/.env.example
+App-Frontend-Web/.streamlit/secrets.toml
+
+# Tests, notebooks & docs not needed in runtime image
+App-Backend/notebooks/
+App-Backend/tests/
+App-Frontend-Web/tests/
+*.md
+
+# Runtime databases & vector stores (mounted as volumes)
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+App-Backend/data/chroma/
+App-Backend/storage/
+App-Frontend-Web/storage/

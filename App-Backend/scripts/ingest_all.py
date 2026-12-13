@@ -1,3 +1,6 @@
+import sys
+
+from knowledge_hub.config.database import get_chroma_collection
 from knowledge_hub.config.logging_config import get_logger
 from knowledge_hub.ingestion.chunking import chunk_documents
 from knowledge_hub.ingestion.indexer import index_documents
@@ -8,7 +11,14 @@ from knowledge_hub.ingestion.normalizer import normalise_documents
 logger = get_logger(__name__)
 
 
-def main() -> None:
+def main(if_empty: bool = False) -> None:
+    if if_empty:
+        collection = get_chroma_collection()
+        existing_count = collection.count()
+        if existing_count > 0:
+            logger.info("Chroma collection already has %s chunks; skipping ingestion.", existing_count)
+            return
+
     raw_docs, report = load_documents()
     normalised_docs = normalise_documents(raw_docs)
     valid_docs, validation_errors = validate_metadata(normalised_docs)
@@ -31,4 +41,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    only_if_empty = "--if-empty" in sys.argv
+    main(if_empty=only_if_empty)

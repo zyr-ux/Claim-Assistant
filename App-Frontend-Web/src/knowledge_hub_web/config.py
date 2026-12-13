@@ -4,9 +4,10 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parents[2]
-load_dotenv(BASE_DIR / ".env")
+ROOT_DIR = BASE_DIR.parent
+load_dotenv(ROOT_DIR / ".env")
 
-API_BASE_URL = os.getenv("KNOWLEDGEHUB_API_URL", "http://127.0.0.1:8000").rstrip("/")
+API_BASE_URL = os.getenv("KNOWLEDGEHUB_API_URL", "http://127.0.0.1:8123").rstrip("/")
 STORAGE_DIR = BASE_DIR / "storage"
 UI_DB_PATH = STORAGE_DIR / "ui_threads.db"
 
