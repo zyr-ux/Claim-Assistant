@@ -1,0 +1,53 @@
+name: Tests
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "App-Backend/src/**"
+      - "App-Backend/tests/**"
+      - "App-Frontend-Web/src/**"
+      - "App-Frontend-Web/tests/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".python-version"
+      - ".github/workflows/tests.yml"
+  pull_request:
+    paths:
+      - "App-Backend/src/**"
+      - "App-Backend/tests/**"
+      - "App-Frontend-Web/src/**"
+      - "App-Frontend-Web/tests/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".python-version"
+      - ".github/workflows/tests.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - name: Set up Python
+        run: uv python install
+
+      - name: Install locked dependencies
+        run: uv sync --frozen
+
+      - name: Run unit tests
+        run: uv run pytest App-Backend/tests/unit App-Frontend-Web/tests -q
