@@ -28,6 +28,7 @@ services:
 
   frontend:
     image: knowledge_hub:latest
+    pull_policy: never
     container_name: knowledgehub_frontend_web
     ports:
       - "8124:8124"
