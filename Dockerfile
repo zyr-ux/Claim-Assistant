@@ -11,6 +11,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_NO_DEV=1
 
 COPY pyproject.toml uv.lock .python-version ./
+RUN uv sync --frozen --no-dev --no-install-project
+
 COPY App-Backend/src ./App-Backend/src
 COPY App-Backend/data ./App-Backend/data
 COPY App-Backend/scripts ./App-Backend/scripts
