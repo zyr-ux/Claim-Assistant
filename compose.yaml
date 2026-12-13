@@ -1,5 +1,6 @@
 services:
   backend:
+    image: knowledge_hub:latest
     build:
       context: .
       dockerfile: Dockerfile
@@ -26,9 +27,7 @@ services:
     restart: unless-stopped
 
   frontend:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: knowledge_hub:latest
     container_name: knowledgehub_frontend_web
     ports:
       - "8124:8124"
