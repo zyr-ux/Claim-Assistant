@@ -8,13 +8,14 @@ from knowledge_hub.ingestion.loaders import load_documents
 from knowledge_hub.ingestion.metadata import validate_metadata
 from knowledge_hub.ingestion.normalizer import normalise_documents
 from knowledge_hub.repositories.claims_repository import load_all_claims
+from knowledge_hub.schemas.documents import RawDocument
 
 logger = get_logger(__name__)
 
 
-def load_seed_claims_as_docs() -> list[dict]:
+def load_seed_claims_as_docs() -> list[RawDocument]:
     claims = load_all_claims()
-    docs: list[dict] = []
+    docs: list[RawDocument] = []
     for claim_record in claims:
         claim = claim_record.model_dump()
         claim_id = str(claim.get("claim_id", "unknown"))
@@ -34,13 +35,16 @@ def load_seed_claims_as_docs() -> list[dict]:
             f"Evidence Missing: {', '.join(claim.get('evidence_missing', []))}",
         ]
         docs.append(
-            {
-                "document_id": claim_id,
-                "source_type": "historical_claim",
-                "title": f"Claim {claim_id} ({policy_number})",
-                "access_level": "claims_officer",
-                "text": "\n".join(lines),
-            }
+            RawDocument(
+                document_id=claim_id,
+                text="\n".join(lines),
+                metadata={
+                    "document_id": claim_id,
+                    "source_type": "historical_claim",
+                    "title": f"Claim {claim_id} ({policy_number})",
+                    "access_level": "claims_officer",
+                },
+            )
         )
     return docs
 
