@@ -6,7 +6,8 @@ from knowledge_hub.agents.assessment_agent.review_flow import (
     submit_for_human_review,
 )
 from knowledge_hub.repositories.audit_repository import get_audit_timeline
-from knowledge_hub.repositories.review_repository import get_review_by_id
+from knowledge_hub.repositories.review_repository import get_review_by_id, list_reviews
+from knowledge_hub.tools.claims import get_claim_details
 
 VALID_REVIEW_DECISIONS = {"approve", "override", "request_more_information"}
 
@@ -17,6 +18,7 @@ def submit_claim_for_review(
     ai_recommendation: str,
     summary: str,
     idempotency_key: str,
+    actor: str = "claims_officer",
     db_path: Path | None = None,
 ) -> dict[str, Any]:
     if not claim_id.strip() or not thread_id.strip() or not idempotency_key.strip():
@@ -26,20 +28,27 @@ def submit_claim_for_review(
             "message": "claim_id, thread_id, and idempotency_key are required",
         }
 
+    claim = get_claim_details(claim_id=claim_id.strip())
+    if not claim.get("ok"):
+        return claim
+
     review = submit_for_human_review(
         claim_id=claim_id.strip(),
         thread_id=thread_id.strip(),
         ai_recommendation=ai_recommendation,
         summary=summary,
         idempotency_key=idempotency_key.strip(),
+        actor=actor,
         db_path=db_path,
     )
+    if review.get("ok") is False:
+        return review
     return {"ok": True, "review": review}
 
 
 def submit_review_decision(
     review_id: str,
-    thread_id: str,
+    thread_id: str | None,
     decision: str,
     reviewer_id: str,
     reason: str | None = None,
@@ -69,6 +78,13 @@ def get_review_details(review_id: str, db_path: Path | None = None) -> dict[str,
     if review is None:
         return {"ok": False, "error_code": "REVIEW_NOT_FOUND"}
     return {"ok": True, "review": review}
+
+
+def list_review_requests(
+    status: str | None = None,
+    db_path: Path | None = None,
+) -> list[dict[str, Any]]:
+    return list_reviews(status=status, db_path=db_path)
 
 
 def get_case_audit_timeline(case_id: str, db_path: Path | None = None) -> list[dict[str, Any]]:

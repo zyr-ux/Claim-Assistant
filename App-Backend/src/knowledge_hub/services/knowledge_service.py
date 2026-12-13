@@ -18,14 +18,25 @@ def ingest_knowledge_corpus(
     embeddings_client: Any = None,
     document_id: str | None = None,
 ) -> dict[str, Any]:
+    cleaned_doc_id: str | None = None
+    if document_id is not None:
+        stripped = document_id.strip()
+        if not stripped:
+            return {
+                "ok": False,
+                "error_code": "INVALID_INPUT",
+                "message": "document_id must be non-empty when provided",
+            }
+        cleaned_doc_id = stripped
+
     raw_docs, report = load_documents(data_dir=data_dir, metadata_path=metadata_path)
     normalised = normalise_documents(raw_docs)
     valid_docs, metadata_errors = validate_metadata(normalised)
     chunks = chunk_documents(valid_docs)
 
-    if document_id:
+    if cleaned_doc_id is not None:
         indexed_count = reindex_document(
-            document_id=document_id,
+            document_id=cleaned_doc_id,
             chunks=chunks,
             collection_name=collection_name,
             persist_dir=persist_dir,

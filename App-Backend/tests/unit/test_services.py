@@ -57,7 +57,7 @@ def test_assess_and_stream_claim_service(tmp_path: Path) -> None:
     assert result["ok"] is True
     assert result["recommendation"] == "ready_for_human_review"
 
-    events = list(stream_claim_assessment(claim_id="CLM-1001", thread_id="t-1", graph=stub))
+    events = list(stream_claim_assessment(claim_id="CLM-1001", thread_id="t-1", graph=stub, db_path=db))
     assert len(events) == 2
     assert events[0]["node"] == "load_claim"
 
@@ -179,3 +179,14 @@ def test_ingest_knowledge_corpus_and_reindex(tmp_path: Path) -> None:
     )
     assert reindex_result["ok"] is True
     assert reindex_result["indexed_chunks"] >= 1
+
+    blank_doc_id = ingest_knowledge_corpus(
+        data_dir=data_dir,
+        metadata_path=meta_path,
+        collection_name="test_svc_ingest",
+        persist_dir=chroma_dir,
+        embeddings_client=embeddings,
+        document_id="   ",
+    )
+    assert blank_doc_id["ok"] is False
+    assert blank_doc_id["error_code"] == "INVALID_INPUT"

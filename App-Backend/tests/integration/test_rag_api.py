@@ -40,6 +40,37 @@ def test_health_and_correlation_id(monkeypatch: Any, tmp_path: Path) -> None:
     assert body["chroma_ready"] is True
 
 
+def test_health_degraded_and_unhandled_error_envelope(monkeypatch: Any) -> None:
+    def _broken_sqlite() -> sqlite3.Connection:
+        raise RuntimeError("db down")
+
+    def _broken_chroma() -> Any:
+        raise RuntimeError("chroma down")
+
+    monkeypatch.setattr("knowledge_hub.api.main.get_sqlite_connection", _broken_sqlite)
+    monkeypatch.setattr("knowledge_hub.api.main.get_chroma_collection", _broken_chroma)
+
+    client = _make_client()
+    degraded = client.get("/health")
+    assert degraded.status_code == 200
+    body = degraded.json()
+    assert body["status"] == "degraded"
+    assert body["sqlite_ready"] is False
+    assert body["chroma_ready"] is False
+
+    def _crash_ingest(document_id: str | None = None) -> dict[str, Any]:
+        del document_id
+        raise RuntimeError("secret connection string")
+
+    monkeypatch.setattr("knowledge_hub.api.routes.documents.ingest_knowledge_corpus", _crash_ingest)
+    crash_client = TestClient(create_app(), raise_server_exceptions=False)
+    err_res = crash_client.post("/documents/ingest")
+    assert err_res.status_code == 500
+    err_body = err_res.json()
+    assert err_body["error_code"] == "INTERNAL_SERVER_ERROR"
+    assert "secret connection string" not in err_body["message"]
+
+
 def test_ingest_documents_route(monkeypatch: Any) -> None:
     captured: dict[str, Any] = {}
 
@@ -61,6 +92,11 @@ def test_ingest_documents_route(monkeypatch: Any) -> None:
 
     forbidden = client.post("/documents/ingest", headers={"X-User-Role": "guest"})
     assert forbidden.status_code == 403
+    assert forbidden.json()["error_code"] == "FORBIDDEN"
+
+    blank_doc = client.post("/documents/ingest", json={"document_id": "   "})
+    assert blank_doc.status_code == 400
+    assert blank_doc.json()["error_code"] == "INVALID_INPUT"
 
 
 def test_knowledge_query_route_and_role_guard(monkeypatch: Any) -> None:
@@ -111,6 +147,22 @@ def test_knowledge_query_route_and_role_guard(monkeypatch: Any) -> None:
     assert captured["top_k"] == 3
     assert captured["source_types"] == ["policy"]
 
+    body_override = client.post(
+        "/knowledge/query",
+        json={"question": "Is theft covered?", "session_id": "sess-body"},
+        headers={"X-User-Role": "claims_officer", "X-Session-Id": "sess-header"},
+    )
+    assert body_override.status_code == 200
+    assert captured["session_id"] == "sess-body"
+
+    bad_top_k = client.post(
+        "/knowledge/query",
+        json={"question": "Is theft covered?", "top_k": 0},
+        headers={"X-User-Role": "claims_officer"},
+    )
+    assert bad_top_k.status_code == 422
+    assert bad_top_k.json()["error_code"] == "VALIDATION_ERROR"
+
 
 def test_claim_details_and_preliminary_assessment_routes(monkeypatch: Any, tmp_path: Path) -> None:
     db_file = tmp_path / "api_claims.db"
@@ -132,18 +184,29 @@ def test_claim_details_and_preliminary_assessment_routes(monkeypatch: Any, tmp_p
 
     client = _make_client()
 
+    claims_list = client.get("/claims")
+    assert claims_list.status_code == 200
+    assert len(claims_list.json()["claims"]) == 10
+
     found = client.get("/claims/CLM-1001")
     assert found.status_code == 200
     assert found.json()["claim_id"] == "CLM-1001"
 
     missing = client.get("/claims/CLM-9999")
     assert missing.status_code == 404
+    assert missing.json()["error_code"] == "CLAIM_NOT_FOUND"
 
     missing_assess = client.post(
         "/claims/CLM-9999/preliminary-assessment",
         json={"thread_id": "thr-missing", "stream": False},
     )
     assert missing_assess.status_code == 404
+
+    missing_stream = client.post(
+        "/claims/CLM-9999/preliminary-assessment",
+        json={"thread_id": "thr-missing-stream", "stream": True},
+    )
+    assert missing_stream.status_code == 404
 
     assessed = client.post(
         "/claims/CLM-1001/preliminary-assessment",
@@ -164,6 +227,10 @@ def test_claim_details_and_preliminary_assessment_routes(monkeypatch: Any, tmp_p
         event_names.append(json.loads(line)["event"])
     assert event_names[0] == "claim_loaded"
     assert "review_required" in event_names
+
+    stream_audit = client.get("/cases/CLM-1001/audit")
+    assert stream_audit.status_code == 200
+    assert len(stream_audit.json()["events"]) == 2
 
 
 def test_review_lifecycle_and_audit_routes(monkeypatch: Any, tmp_path: Path) -> None:
@@ -229,6 +296,24 @@ def test_review_lifecycle_and_audit_routes(monkeypatch: Any, tmp_path: Path) -> 
     assert dup_res.status_code == 200
     assert dup_res.json()["review"]["review_id"] == review_id
 
+    idem_conflict = client.post(
+        "/claims/CLM-1001/submit-for-review",
+        json={
+            "thread_id": "thr-1001",
+            "ai_recommendation": "ready_for_human_review",
+            "summary": "Different claim",
+            "idempotency_key": "idem-1004-1",
+        },
+        headers={"X-User-Role": "claims_officer"},
+    )
+    assert idem_conflict.status_code == 409
+    assert idem_conflict.json()["error_code"] == "IDEMPOTENCY_CONFLICT"
+
+    pending_queue = client.get("/reviews?status=pending")
+    assert pending_queue.status_code == 200
+    assert len(pending_queue.json()["reviews"]) == 1
+    assert pending_queue.json()["reviews"][0]["review_id"] == review_id
+
     get_rev = client.get(f"/reviews/{review_id}")
     assert get_rev.status_code == 200
     assert get_rev.json()["review"]["status"] == "pending"
@@ -255,12 +340,42 @@ def test_review_lifecycle_and_audit_routes(monkeypatch: Any, tmp_path: Path) -> 
     assert approved.status_code == 200
     assert approved.json()["review"]["status"] == "completed"
 
+    duplicate_decision = client.post(
+        f"/reviews/{review_id}/decision",
+        json={"decision": "approve", "reviewer_id": "rev-2"},
+        headers={"X-User-Role": "claims_reviewer"},
+    )
+    assert duplicate_decision.status_code == 409
+    assert duplicate_decision.json()["error_code"] == "REVIEW_ALREADY_COMPLETED"
+
+    override_submit = client.post(
+        "/claims/CLM-1002/submit-for-review",
+        json={
+            "thread_id": "thr-1002",
+            "ai_recommendation": "ready_for_human_review",
+            "summary": "Check bumper",
+            "idempotency_key": "idem-1002-override",
+        },
+        headers={"X-User-Role": "claims_officer"},
+    )
+    assert override_submit.status_code == 200
+    override_review_id = override_submit.json()["review"]["review_id"]
+
+    overridden = client.post(
+        f"/reviews/{override_review_id}/decision",
+        json={"decision": "override", "reviewer_id": "rev-2", "reason": "Confirmed with surveyor"},
+        headers={"X-User-Role": "claims_reviewer"},
+    )
+    assert overridden.status_code == 200
+    assert overridden.json()["review"]["decision"] == "override"
+
     missing_review = client.post(
         "/reviews/REV-UNKNOWN/decision",
         json={"decision": "approve", "reviewer_id": "rev-1"},
         headers={"X-User-Role": "claims_reviewer"},
     )
     assert missing_review.status_code == 404
+    assert missing_review.json()["error_code"] == "REVIEW_NOT_FOUND"
 
     audit_res = client.get("/cases/CLM-1004/audit")
     assert audit_res.status_code == 200

@@ -6,7 +6,17 @@ from knowledge_hub.agents.assessment_agent.assessment_graph import build_claim_g
 from knowledge_hub.agents.assessment_agent.review_flow import run_preliminary_assessment
 from knowledge_hub.agents.assessment_agent.state import build_initial_claim_state
 from knowledge_hub.observability.progress_events import map_graph_update_to_event
+from knowledge_hub.repositories.audit_repository import append_audit_event
+from knowledge_hub.repositories.claims_repository import load_all_claims
 from knowledge_hub.tools.claims import get_claim_details
+
+
+def list_all_claims(seed_dir: Path | None = None) -> list[dict[str, Any]]:
+    claims = load_all_claims(seed_dir=seed_dir)
+    items: list[dict[str, Any]] = []
+    for claim in claims:
+        items.append(claim.model_dump())
+    return items
 
 
 def fetch_claim_details(claim_id: str, seed_dir: Path | None = None) -> dict[str, Any]:
@@ -47,6 +57,7 @@ def stream_claim_assessment(
     role: str = "claims_officer",
     max_steps: int = 10,
     graph: Any = None,
+    db_path: Path | None = None,
 ) -> Iterator[dict[str, Any]]:
     if not claim_id.strip() or not thread_id.strip():
         yield {"event": "failed", "error_code": "INVALID_INPUT", "message": "claim_id and thread_id are required"}
@@ -56,14 +67,31 @@ def stream_claim_assessment(
     if compiled is None:
         compiled = build_claim_graph()
 
+    cleaned_claim_id = claim_id.strip()
+    cleaned_thread_id = thread_id.strip()
     initial_state = build_initial_claim_state(
-        claim_id=claim_id.strip(),
+        claim_id=cleaned_claim_id,
         role=role,
         max_steps=max_steps,
     )
-    config = {"configurable": {"thread_id": thread_id.strip()}}
+    config = {"configurable": {"thread_id": cleaned_thread_id}}
+    final_recommendation = ""
+
     for update in compiled.stream(initial_state, config=config, stream_mode="updates"):
         for node_name, payload in update.items():
             event_info = map_graph_update_to_event(node_name, payload)
-            event_info["update"] = payload
+            if isinstance(payload, dict):
+                if payload.get("recommendation"):
+                    final_recommendation = str(payload.get("recommendation", ""))
+                event_info["update"] = payload
+            else:
+                event_info["update"] = {"status": event_info["event"]}
             yield event_info
+
+    append_audit_event(
+        case_id=cleaned_claim_id,
+        event_type="preliminary_assessment",
+        actor=role,
+        details={"thread_id": cleaned_thread_id, "recommendation": final_recommendation},
+        db_path=db_path,
+    )

@@ -7,15 +7,25 @@ from fastapi.responses import StreamingResponse
 
 from knowledge_hub.api.dependencies import get_user_role, raise_for_service_error
 from knowledge_hub.schemas.api import PreliminaryAssessmentRequest, SubmitReviewBody
-from knowledge_hub.services.claim_service import assess_claim, fetch_claim_details, stream_claim_assessment
+from knowledge_hub.services.claim_service import (
+    assess_claim,
+    fetch_claim_details,
+    list_all_claims,
+    stream_claim_assessment,
+)
 from knowledge_hub.services.review_service import submit_claim_for_review
 
 router = APIRouter(prefix="/claims", tags=["claims"])
 
 
-@router.get("/{claim_id}")
-def get_claim_endpoint(claim_id: str, role: str = Depends(get_user_role)) -> dict[str, Any]:
-    del role
+@router.get("", dependencies=[Depends(get_user_role)])
+def list_claims_endpoint() -> dict[str, Any]:
+    claims = list_all_claims()
+    return {"claims": claims}
+
+
+@router.get("/{claim_id}", dependencies=[Depends(get_user_role)])
+def get_claim_endpoint(claim_id: str) -> dict[str, Any]:
     result = fetch_claim_details(claim_id=claim_id)
     raise_for_service_error(result)
     return result
@@ -38,6 +48,16 @@ def preliminary_assessment_endpoint(
     role: str = Depends(get_user_role),
 ) -> dict[str, Any] | StreamingResponse:
     if body.stream:
+        if not claim_id.strip() or not body.thread_id.strip():
+            raise_for_service_error(
+                {
+                    "ok": False,
+                    "error_code": "INVALID_INPUT",
+                    "message": "claim_id and thread_id are required",
+                }
+            )
+        claim = fetch_claim_details(claim_id=claim_id)
+        raise_for_service_error(claim)
         return StreamingResponse(
             _ndjson_event_stream(
                 claim_id=claim_id,
@@ -64,15 +84,13 @@ def submit_for_review_endpoint(
     body: SubmitReviewBody,
     role: str = Depends(get_user_role),
 ) -> dict[str, Any]:
-    del role
-    claim = fetch_claim_details(claim_id=claim_id)
-    raise_for_service_error(claim)
     result = submit_claim_for_review(
         claim_id=claim_id,
         thread_id=body.thread_id,
         ai_recommendation=body.ai_recommendation,
         summary=body.summary,
         idempotency_key=body.idempotency_key,
+        actor=role,
     )
     raise_for_service_error(result)
     return result

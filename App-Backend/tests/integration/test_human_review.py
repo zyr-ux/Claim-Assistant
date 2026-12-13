@@ -156,4 +156,4 @@ def test_human_review_request_more_information_and_idempotency(tmp_path: Path, m
         db_path=db,
     )
     assert second_decision["ok"] is False
-    assert second_decision["error_code"] == "REVIEW_NOT_FOUND"
+    assert second_decision["error_code"] == "REVIEW_ALREADY_COMPLETED"

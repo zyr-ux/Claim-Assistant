@@ -46,6 +46,12 @@ def create_review_request(
             (idempotency_key,),
         ).fetchone()
         if existing is not None:
+            if str(existing["claim_id"]) != claim_id:
+                return {
+                    "ok": False,
+                    "error_code": "IDEMPOTENCY_CONFLICT",
+                    "message": "idempotency_key already used for a different claim",
+                }
             return dict(existing)
 
         review_id = "REV-" + uuid.uuid4().hex[:8].upper()
@@ -128,5 +134,28 @@ def get_review_by_id(review_id: str, db_path: Path | None = None) -> dict[str, A
         if row is None:
             return None
         return dict(row)
+    finally:
+        conn.close()
+
+
+def list_reviews(
+    status: str | None = None,
+    db_path: Path | None = None,
+) -> list[dict[str, Any]]:
+    conn = _connect(db_path)
+    try:
+        if status is not None and status.strip():
+            rows = conn.execute(
+                "SELECT * FROM review_requests WHERE status = ? ORDER BY created_at DESC",
+                (status.strip(),),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM review_requests ORDER BY created_at DESC",
+            ).fetchall()
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            items.append(dict(row))
+        return items
     finally:
         conn.close()

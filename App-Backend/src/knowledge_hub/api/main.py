@@ -2,7 +2,8 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from knowledge_hub.api.routes import (
@@ -45,6 +46,40 @@ def create_app() -> FastAPI:
             correlation_id,
         )
         return response
+
+    @application.exception_handler(HTTPException)
+    async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+        del request
+        error_code = "HTTP_ERROR"
+        message = str(exc.detail)
+        if isinstance(exc.detail, dict):
+            raw_code = exc.detail.get("error_code")
+            if raw_code:
+                error_code = str(raw_code)
+            raw_message = exc.detail.get("message")
+            if raw_message:
+                message = str(raw_message)
+        elif exc.status_code == 403:
+            error_code = "FORBIDDEN"
+        elif exc.status_code == 404:
+            error_code = "NOT_FOUND"
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"error_code": error_code, "message": message},
+            headers=exc.headers,
+        )
+
+    @application.exception_handler(RequestValidationError)
+    async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        del request
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error_code": "VALIDATION_ERROR",
+                "message": "Request validation failed",
+                "details": exc.errors(),
+            },
+        )
 
     @application.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
