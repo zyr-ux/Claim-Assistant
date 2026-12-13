@@ -20,6 +20,18 @@ def format_context(chunks: list[dict[str, Any]]) -> str:
     return "\n\n---\n\n".join(blocks)
 
 
+def extract_text_content(content: Any) -> str:
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, dict) and "text" in block:
+                parts.append(str(block["text"]))
+            else:
+                parts.append(str(block))
+        return "\n".join(parts)
+    return str(content)
+
+
 def generate_grounded_answer(
     question: str,
     chunks: list[dict[str, Any]],
@@ -37,6 +49,7 @@ def generate_grounded_answer(
         llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
 
     response = llm.invoke(prompt)
-    answer_text = str(getattr(response, "content", response))
+    raw_content = getattr(response, "content", response)
+    answer_text = extract_text_content(raw_content)
     citations = extract_citations(chunks)
     return answer_text, citations

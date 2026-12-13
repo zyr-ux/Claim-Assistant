@@ -7,8 +7,41 @@ from knowledge_hub.ingestion.indexer import index_documents
 from knowledge_hub.ingestion.loaders import load_documents
 from knowledge_hub.ingestion.metadata import validate_metadata
 from knowledge_hub.ingestion.normalizer import normalise_documents
+from knowledge_hub.repositories.claims_repository import list_claims
 
 logger = get_logger(__name__)
+
+
+def load_seed_claims_as_docs() -> list[dict]:
+    claims = list_claims()
+    docs: list[dict] = []
+    for claim in claims:
+        claim_id = str(claim.get("claim_id", "unknown"))
+        policy_number = str(claim.get("policy_number", "unknown"))
+        lines = [
+            f"Claim ID: {claim_id}",
+            f"Policy Number: {policy_number}",
+            f"Incident Date: {claim.get('incident_date', '')}",
+            f"Claim Status: {claim.get('claim_status', '')}",
+            f"Vehicle Type: {claim.get('vehicle_type', '')}",
+            f"Damage Type: {claim.get('damage_type', '')}",
+            f"Severity: {claim.get('severity', '')}",
+            f"Reported Description: {claim.get('reported_description', '')}",
+            f"Estimated Damage Amount: {claim.get('estimated_damage_amount', '')}",
+            f"Assigned Team: {claim.get('assigned_team', '')}",
+            f"Evidence Present: {', '.join(claim.get('evidence_present', []))}",
+            f"Evidence Missing: {', '.join(claim.get('evidence_missing', []))}",
+        ]
+        docs.append(
+            {
+                "document_id": claim_id,
+                "source_type": "historical_claim",
+                "title": f"Claim {claim_id} ({policy_number})",
+                "access_level": "claims_officer",
+                "text": "\n".join(lines),
+            }
+        )
+    return docs
 
 
 def main(if_empty: bool = False) -> None:
@@ -20,6 +53,7 @@ def main(if_empty: bool = False) -> None:
             return
 
     raw_docs, report = load_documents()
+    raw_docs.extend(load_seed_claims_as_docs())
     normalised_docs = normalise_documents(raw_docs)
     valid_docs, validation_errors = validate_metadata(normalised_docs)
 
