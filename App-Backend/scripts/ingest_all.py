@@ -7,15 +7,16 @@ from knowledge_hub.ingestion.indexer import index_documents
 from knowledge_hub.ingestion.loaders import load_documents
 from knowledge_hub.ingestion.metadata import validate_metadata
 from knowledge_hub.ingestion.normalizer import normalise_documents
-from knowledge_hub.repositories.claims_repository import list_claims
+from knowledge_hub.repositories.claims_repository import load_all_claims
 
 logger = get_logger(__name__)
 
 
 def load_seed_claims_as_docs() -> list[dict]:
-    claims = list_claims()
+    claims = load_all_claims()
     docs: list[dict] = []
-    for claim in claims:
+    for claim_record in claims:
+        claim = claim_record.model_dump()
         claim_id = str(claim.get("claim_id", "unknown"))
         policy_number = str(claim.get("policy_number", "unknown"))
         lines = [
