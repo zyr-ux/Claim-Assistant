@@ -43,6 +43,8 @@ def load_seed_claims_as_docs() -> list[RawDocument]:
                     "source_type": "historical_claim",
                     "title": f"Claim {claim_id} ({policy_number})",
                     "access_level": "claims_officer",
+                    "version": "1.0",
+                    "department": "claims",
                 },
             )
         )
