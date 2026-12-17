@@ -34,19 +34,15 @@ Both folders share a single root `uv` project (`knowledge_hub`). Run all command
    ```powershell
    uv sync
    ```
-2. **Ingest documents into ChromaDB (first time only)**:
-   ```powershell
-   uv run python App-Backend/scripts/ingest_all.py --if-empty
-   ```
-3. **Start the Backend API** (Terminal 1):
+2. **Start the Backend API**:
    ```powershell
    uv run uvicorn knowledge_hub.api.main:app --host 127.0.0.1 --port 8123 --reload
    ```
-4. **Start the Frontend UI** (Terminal 2):
+3. **Start the Frontend UI**:
    ```powershell
    uv run streamlit run App-Frontend-Web/src/knowledge_hub_web/app.py --server.port 8124
    ```
-5. **Run tests, lint & type checks**:
+4. **Run tests, lint & type checks**:
    ```powershell
    uv run pytest App-Backend/tests/unit App-Frontend-Web/tests
    uv run ruff check App-Backend/src App-Backend/tests App-Frontend-Web/src App-Frontend-Web/tests
@@ -57,10 +53,10 @@ Both folders share a single root `uv` project (`knowledge_hub`). Run all command
 
 ## Walk Through a Demo Claim
 
-1. Open `http://127.0.0.1:8124` and use the top-bar role switcher (**Claims Officer** / **Claims Reviewer**).
+1. Open `http://127.0.0.1:8124` and use the sidebar role switcher (**Claims Officer** / **Claims Reviewer**).
 2. In **Chat**, ask policy or SOP questions with source-type filtering and expandable citations.
-3. In **Claim Assessment**, select a seeded claim (e.g. **`CLM-1004`**) to stream live LangGraph progress, inspect coverage/estimate cards, and submit for human review.
-4. Switch to **Claims Reviewer** and open **Reviewer Queue & Audit** to `approve`, `override` (with reason), or `request_more_information`, then inspect the append-only audit timeline.
+3. In **Assessment** (Claims Officer), select a seeded claim (e.g. **`CLM-1004`**) to stream live LangGraph progress, inspect coverage/estimate cards, and submit for human review.
+4. Switch to **Claims Reviewer** and open **Review and Audit** to `approve`, `override` (with reason), or `request_more_information`, then inspect the append-only audit timeline.
 
 ---
 
@@ -83,5 +79,5 @@ claims-api.example.com {
 ### 2. Deployment Notes
 
 1. **DNS & firewall**: Point `claims.example.com` and `claims-api.example.com` at the Caddy host with ports `80` and `443` open.
-2. **Internal routing**: Inside [`compose.yaml`](compose.yaml), `frontend` talks to `backend` server-side via `KNOWLEDGEHUB_API_URL=http://backend:8123`, so no browser CORS config is required for Streamlit.
+2. **Internal routing**: Inside [`compose.yaml`](compose.yaml), both `backend` and `frontend` load the root `.env` (`API_URL`, `TOP_K`, `GEMINI_API_KEY`). Set `API_URL=http://backend:8123` in `.env` when running via Docker Compose so `frontend` talks to `backend` server-side without browser CORS config.
 3. **Validate & verify**: Run `caddy validate --config Caddyfile --adapter caddyfile`, reload Caddy, and check readiness at `https://claims-api.example.com/health`.
