@@ -4,11 +4,10 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 
-from knowledge_hub.config.settings import GEMINI_CHAT_MODEL
-from knowledge_hub.rag.answer_generator import format_context
-
 from knowledge_hub.agents.assessment_agent.routing import route_after_assessment, route_after_load
 from knowledge_hub.agents.assessment_agent.state import ClaimAssessmentState
+from knowledge_hub.config.settings import GEMINI_CHAT_MODEL
+from knowledge_hub.rag.answer_generator import extract_text_content, format_context
 
 _DEFAULT_CHECKPOINTER = MemorySaver()
 
@@ -38,7 +37,7 @@ def analyze_policy_findings(
             f"Context:\n{context_text}"
         )
         response = llm.invoke(prompt)
-        finding = str(getattr(response, "content", response))
+        finding = extract_text_content(getattr(response, "content", response))
 
     return {
         "specialist": "policy_specialist",
@@ -77,7 +76,7 @@ def analyze_evidence_findings(
             f"Context:\n{context_text}"
         )
         response = llm.invoke(prompt)
-        finding = str(getattr(response, "content", response))
+        finding = extract_text_content(getattr(response, "content", response))
 
     return {
         "specialist": "evidence_specialist",
