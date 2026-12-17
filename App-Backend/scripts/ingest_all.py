@@ -65,7 +65,7 @@ def main(if_empty: bool = False) -> None:
     valid_docs, validation_errors = validate_metadata(normalised_docs)
 
     chunks = chunk_documents(valid_docs)
-    indexed_count = index_documents(chunks)
+    indexed_count = index_documents(chunks, reset=True)
 
     logger.info(
         "Ingestion complete: scanned=%s loaded=%s valid=%s chunks=%s errors=%s",

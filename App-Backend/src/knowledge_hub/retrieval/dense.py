@@ -1,12 +1,12 @@
 from pathlib import Path
 from typing import Any
 
-import chromadb
 from langchain_community.vectorstores import Chroma
 from langchain_core.documents import Document
 from langchain_core.vectorstores import VectorStoreRetriever
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
+from knowledge_hub.config.database import get_chroma_client
 from knowledge_hub.config.settings import CHROMA_COLLECTION_NAME, CHROMA_DIR, GEMINI_EMBEDDING_MODEL
 from knowledge_hub.retrieval.filters import build_chroma_where_filter
 
@@ -52,7 +52,7 @@ def build_dense_retriever(
     if embedder is None:
         embedder = GoogleGenerativeAIEmbeddings(model=GEMINI_EMBEDDING_MODEL)
 
-    client = chromadb.PersistentClient(path=str(target_dir))
+    client = get_chroma_client(persist_dir=target_dir)
     vectorstore = Chroma(
         client=client,
         collection_name=collection_name,
