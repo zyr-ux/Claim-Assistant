@@ -12,10 +12,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --frozen --no-dev --no-install-project
 
-COPY App-Backend/src ./App-Backend/src
-COPY App-Backend/data ./App-Backend/data
-COPY App-Backend/scripts ./App-Backend/scripts
-COPY App-Frontend-Web/src ./App-Frontend-Web/src
+COPY . .
 
 RUN mkdir -p /app/App-Backend/storage /app/App-Backend/data/chroma /app/App-Frontend-Web/storage \
     && uv sync --frozen --no-dev
