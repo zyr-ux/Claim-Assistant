@@ -2,7 +2,8 @@ from pathlib import Path
 
 import streamlit as st
 
-from knowledge_hub_web.api_client import check_health, ingest_documents
+from knowledge_hub_web.api_client import ingest_documents
+from knowledge_hub_web.cache import cached_check_health
 from knowledge_hub_web.config import ROLE_LABELS
 from knowledge_hub_web.thread_store import delete_thread, get_thread, list_threads
 from knowledge_hub_web.views.assessment_view import render_assessment_view
@@ -28,24 +29,20 @@ def _init_session_state() -> None:
         st.session_state["last_correlation_id"] = ""
 
 
-@st.cache_data(ttl=30, show_spinner=False)
-def _cached_check_health() -> dict[str, object]:
-    return check_health()
+def _render_health_status() -> None:
+    health = cached_check_health()
+    if health.get("ok") and health.get("status") == "ok":
+        st.success("Server: Online (SQLite + ChromaDB)")
+    elif health.get("ok"):
+        st.warning(f"Server: {health.get('status', 'degraded')}")
+    else:
+        st.error("Server: Offline")
 
 
-def _render_health_status(health_slot: st.delta_generator.DeltaGenerator) -> None:
-    health = _cached_check_health()
-    with health_slot.container():
-        if health.get("ok") and health.get("status") == "ok":
-            st.success("Server: Online (SQLite + ChromaDB)")
-        elif health.get("ok"):
-            st.warning(f"Server: {health.get('status', 'degraded')}")
-        else:
-            st.error("Server: Offline")
-
-        corr_id = st.session_state.get("last_correlation_id", "")
-        if corr_id:
-            st.caption(f"Trace ID: `{corr_id}`")
+def _render_correlation_id(corr_slot: st.delta_generator.DeltaGenerator) -> None:
+    corr_id = st.session_state.get("last_correlation_id", "")
+    if corr_id:
+        corr_slot.caption(f"Trace ID: `{corr_id}`")
 
 
 def _render_thread_list_styles() -> None:
@@ -109,12 +106,39 @@ def _render_thread_list_styles() -> None:
     )
 
 
-def _render_threads_list(threads_slot: st.delta_generator.DeltaGenerator) -> None:
+def _select_thread(thread_id: str, mode: str) -> None:
+    st.session_state["active_thread_id"] = thread_id
+    st.session_state["active_view"] = mode
+
+
+def _delete_thread_action(thread_id: str) -> None:
+    active_thread_id = st.session_state.get("active_thread_id", "")
+    delete_thread(thread_id)
+    if thread_id == active_thread_id:
+        remaining = list_threads(limit=1)
+        if remaining:
+            st.session_state["active_thread_id"] = remaining[0]["thread_id"]
+            st.session_state["active_view"] = remaining[0]["mode"]
+        else:
+            st.session_state["active_thread_id"] = ""
+            st.session_state["active_view"] = "chat"
+
+
+def _open_new_view(view: str) -> None:
+    st.session_state["active_thread_id"] = ""
+    st.session_state["active_view"] = view
+
+
+def _set_active_view(view: str) -> None:
+    st.session_state["active_view"] = view
+
+
+def _render_threads_list() -> None:
     active_view = str(st.session_state.get("active_view", "chat"))
     active_thread_id = st.session_state.get("active_thread_id", "")
     threads = list_threads(limit=30)
 
-    with threads_slot.container(gap=None):
+    with st.container(gap=None):
         if not threads:
             st.caption("No saved threads yet.")
             return
@@ -132,24 +156,26 @@ def _render_threads_list(threads_slot: st.delta_generator.DeltaGenerator) -> Non
 
             with st.container(key=row_key):
                 col_open, col_del = st.columns([5, 1], vertical_alignment="center")
-                if col_open.button(title, key=f"open_{tid}", width="stretch", type="tertiary"):
-                    st.session_state["active_thread_id"] = tid
-                    st.session_state["active_view"] = mode
-                    st.rerun()
-                if col_del.button("", icon=":material/close:", key=f"del_{tid}", width="stretch", type="tertiary"):
-                    delete_thread(tid)
-                    if tid == active_thread_id:
-                        remaining = list_threads(limit=1)
-                        if remaining:
-                            st.session_state["active_thread_id"] = remaining[0]["thread_id"]
-                            st.session_state["active_view"] = remaining[0]["mode"]
-                        else:
-                            st.session_state["active_thread_id"] = ""
-                            st.session_state["active_view"] = "chat"
-                    st.rerun()
+                col_open.button(
+                    title,
+                    key=f"open_{tid}",
+                    width="stretch",
+                    type="tertiary",
+                    on_click=_select_thread,
+                    args=(tid, mode),
+                )
+                col_del.button(
+                    "",
+                    icon=":material/close:",
+                    key=f"del_{tid}",
+                    width="stretch",
+                    type="tertiary",
+                    on_click=_delete_thread_action,
+                    args=(tid,),
+                )
 
 
-def _render_sidebar() -> tuple[str, st.delta_generator.DeltaGenerator, st.delta_generator.DeltaGenerator]:
+def _render_sidebar() -> tuple[str, st.delta_generator.DeltaGenerator]:
     active_view = str(st.session_state.get("active_view", "chat"))
     role = str(st.session_state.get("active_role", "claims_officer"))
     with st.sidebar:
@@ -164,21 +190,34 @@ def _render_sidebar() -> tuple[str, st.delta_generator.DeltaGenerator, st.delta_
         if active_view == "review_audit":
             audit_type = "primary"
 
-        if btn_chat.button("Chat", icon=":material/chat:", width="stretch", type=chat_type):
-            st.session_state["active_thread_id"] = ""
-            st.session_state["active_view"] = "chat"
-            st.rerun()
+        btn_chat.button(
+            "Chat",
+            icon=":material/chat:",
+            width="stretch",
+            type=chat_type,
+            on_click=_open_new_view,
+            args=("chat",),
+        )
 
-        if btn_assess.button("Assessment", icon=":material/assignment:", width="stretch", type=assess_type):
-            st.session_state["active_thread_id"] = ""
-            st.session_state["active_view"] = "assessment"
-            st.rerun()
+        btn_assess.button(
+            "Assessment",
+            icon=":material/assignment:",
+            width="stretch",
+            type=assess_type,
+            on_click=_open_new_view,
+            args=("assessment",),
+        )
 
-        if st.button("Reviewer queue & audit", icon=":material/fact_check:", width="stretch", type=audit_type):
-            st.session_state["active_view"] = "review_audit"
-            st.rerun()
+        st.button(
+            "Reviewer queue & audit",
+            icon=":material/fact_check:",
+            width="stretch",
+            type=audit_type,
+            on_click=_set_active_view,
+            args=("review_audit",),
+        )
 
-        threads_slot = st.empty()
+        _render_threads_list()
 
         st.divider()
         _render_ingest_expander(role=role)
@@ -204,10 +243,10 @@ def _render_sidebar() -> tuple[str, st.delta_generator.DeltaGenerator, st.delta_
             st.session_state["active_role"] = selected_role
             role = str(selected_role)
 
-        health_slot = st.empty()
-        health_slot.info("Server: Checking...")
+        _render_health_status()
+        corr_slot = st.empty()
 
-    return role, threads_slot, health_slot
+    return role, corr_slot
 
 
 @st.fragment
@@ -227,7 +266,7 @@ def main() -> None:
     st.set_page_config(page_title="KnowledgeHub — Northstar Assurance", layout="wide")
     st.logo(str(LOGO_PATH), size="large")
     _init_session_state()
-    role, threads_slot, health_slot = _render_sidebar()
+    role, corr_slot = _render_sidebar()
 
     active_view = st.session_state.get("active_view", "chat")
     if active_view == "review_audit":
@@ -255,8 +294,7 @@ def main() -> None:
         else:
             render_chat_view(thread=thread, role=role)
 
-    _render_threads_list(threads_slot)
-    _render_health_status(health_slot)
+    _render_correlation_id(corr_slot)
 
 
 if __name__ == "__main__":

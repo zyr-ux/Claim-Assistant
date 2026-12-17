@@ -6,6 +6,20 @@ import httpx
 
 from knowledge_hub_web.config import API_BASE_URL
 
+_DEFAULT_HTTPX_CLIENT = httpx.Client
+_SHARED_CLIENTS: dict[tuple[str, float], httpx.Client] = {}
+
+
+def _get_client(base_url: str, timeout: float) -> httpx.Client:
+    if httpx.Client is not _DEFAULT_HTTPX_CLIENT:
+        return httpx.Client(base_url=base_url, timeout=timeout)
+    cache_key = (base_url, timeout)
+    client = _SHARED_CLIENTS.get(cache_key)
+    if client is None or client.is_closed:
+        client = httpx.Client(base_url=base_url, timeout=timeout)
+        _SHARED_CLIENTS[cache_key] = client
+    return client
+
 
 def _build_headers(role: str, session_id: str | None = None) -> dict[str, str]:
     headers = {"X-User-Role": role}
@@ -43,9 +57,9 @@ def _parse_response(response: httpx.Response) -> dict[str, Any]:
 
 def check_health(base_url: str = API_BASE_URL, timeout: float = 5.0) -> dict[str, Any]:
     try:
-        with httpx.Client(base_url=base_url, timeout=timeout) as client:
-            response = client.get("/health")
-            return _parse_response(response)
+        client = _get_client(base_url, timeout)
+        response = client.get("/health")
+        return _parse_response(response)
     except httpx.HTTPError as exc:
         return {
             "ok": False,
@@ -65,12 +79,12 @@ def ingest_documents(
         payload["document_id"] = document_id.strip()
 
     try:
-        with httpx.Client(base_url=base_url, timeout=timeout) as client:
-            if payload:
-                response = client.post("/documents/ingest", json=payload, headers=_build_headers(role))
-            else:
-                response = client.post("/documents/ingest", headers=_build_headers(role))
-            return _parse_response(response)
+        client = _get_client(base_url, timeout)
+        if payload:
+            response = client.post("/documents/ingest", json=payload, headers=_build_headers(role))
+        else:
+            response = client.post("/documents/ingest", headers=_build_headers(role))
+        return _parse_response(response)
     except httpx.HTTPError as exc:
         return {"ok": False, "error_code": "CONNECTION_ERROR", "message": str(exc)}
 
@@ -94,31 +108,31 @@ def query_knowledge(
         payload["session_id"] = session_id.strip()
 
     try:
-        with httpx.Client(base_url=base_url, timeout=timeout) as client:
-            response = client.post(
-                "/knowledge/query",
-                json=payload,
-                headers=_build_headers(role, session_id=session_id),
-            )
-            return _parse_response(response)
+        client = _get_client(base_url, timeout)
+        response = client.post(
+            "/knowledge/query",
+            json=payload,
+            headers=_build_headers(role, session_id=session_id),
+        )
+        return _parse_response(response)
     except httpx.HTTPError as exc:
         return {"ok": False, "error_code": "CONNECTION_ERROR", "message": str(exc)}
 
 
 def list_claims(role: str, base_url: str = API_BASE_URL, timeout: float = 15.0) -> dict[str, Any]:
     try:
-        with httpx.Client(base_url=base_url, timeout=timeout) as client:
-            response = client.get("/claims", headers=_build_headers(role))
-            return _parse_response(response)
+        client = _get_client(base_url, timeout)
+        response = client.get("/claims", headers=_build_headers(role))
+        return _parse_response(response)
     except httpx.HTTPError as exc:
         return {"ok": False, "error_code": "CONNECTION_ERROR", "message": str(exc)}
 
 
 def get_claim(claim_id: str, role: str, base_url: str = API_BASE_URL, timeout: float = 15.0) -> dict[str, Any]:
     try:
-        with httpx.Client(base_url=base_url, timeout=timeout) as client:
-            response = client.get(f"/claims/{claim_id}", headers=_build_headers(role))
-            return _parse_response(response)
+        client = _get_client(base_url, timeout)
+        response = client.get(f"/claims/{claim_id}", headers=_build_headers(role))
+        return _parse_response(response)
     except httpx.HTTPError as exc:
         return {"ok": False, "error_code": "CONNECTION_ERROR", "message": str(exc)}
 
@@ -137,13 +151,13 @@ def stream_preliminary_assessment(
         "stream": True,
     }
     try:
-        with httpx.Client(base_url=base_url, timeout=timeout) as client:
-            with client.stream(
-                "POST",
-                f"/claims/{claim_id}/preliminary-assessment",
-                json=payload,
-                headers=_build_headers(role),
-            ) as response:
+        client = _get_client(base_url, timeout)
+        with client.stream(
+            "POST",
+            f"/claims/{claim_id}/preliminary-assessment",
+            json=payload,
+            headers=_build_headers(role),
+        ) as response:
                 correlation_id = response.headers.get("X-Correlation-Id", "")
                 if response.status_code >= 400:
                     raw = response.read().decode("utf-8", errors="replace")
@@ -187,13 +201,13 @@ def submit_claim_for_review(
         "idempotency_key": idempotency_key,
     }
     try:
-        with httpx.Client(base_url=base_url, timeout=timeout) as client:
-            response = client.post(
-                f"/claims/{claim_id}/submit-for-review",
-                json=payload,
-                headers=_build_headers(role),
-            )
-            return _parse_response(response)
+        client = _get_client(base_url, timeout)
+        response = client.post(
+            f"/claims/{claim_id}/submit-for-review",
+            json=payload,
+            headers=_build_headers(role),
+        )
+        return _parse_response(response)
     except httpx.HTTPError as exc:
         return {"ok": False, "error_code": "CONNECTION_ERROR", "message": str(exc)}
 
@@ -208,9 +222,9 @@ def list_reviews(
     if status is not None and status.strip():
         params["status"] = status.strip()
     try:
-        with httpx.Client(base_url=base_url, timeout=timeout) as client:
-            response = client.get("/reviews", params=params, headers=_build_headers(role))
-            return _parse_response(response)
+        client = _get_client(base_url, timeout)
+        response = client.get("/reviews", params=params, headers=_build_headers(role))
+        return _parse_response(response)
     except httpx.HTTPError as exc:
         return {"ok": False, "error_code": "CONNECTION_ERROR", "message": str(exc)}
 
@@ -230,13 +244,13 @@ def submit_review_decision(
         "reason": reason,
     }
     try:
-        with httpx.Client(base_url=base_url, timeout=timeout) as client:
-            response = client.post(
-                f"/reviews/{review_id}/decision",
-                json=payload,
-                headers=_build_headers(role),
-            )
-            return _parse_response(response)
+        client = _get_client(base_url, timeout)
+        response = client.post(
+            f"/reviews/{review_id}/decision",
+            json=payload,
+            headers=_build_headers(role),
+        )
+        return _parse_response(response)
     except httpx.HTTPError as exc:
         return {"ok": False, "error_code": "CONNECTION_ERROR", "message": str(exc)}
 
@@ -248,8 +262,8 @@ def get_case_audit(
     timeout: float = 15.0,
 ) -> dict[str, Any]:
     try:
-        with httpx.Client(base_url=base_url, timeout=timeout) as client:
-            response = client.get(f"/cases/{case_id}/audit", headers=_build_headers(role))
-            return _parse_response(response)
+        client = _get_client(base_url, timeout)
+        response = client.get(f"/cases/{case_id}/audit", headers=_build_headers(role))
+        return _parse_response(response)
     except httpx.HTTPError as exc:
         return {"ok": False, "error_code": "CONNECTION_ERROR", "message": str(exc)}

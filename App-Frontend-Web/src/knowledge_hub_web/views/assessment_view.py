@@ -4,10 +4,13 @@ from typing import Any
 import streamlit as st
 
 from knowledge_hub_web.api_client import (
-    get_claim,
-    list_claims,
     stream_preliminary_assessment,
     submit_claim_for_review,
+)
+from knowledge_hub_web.cache import (
+    cached_get_claim,
+    get_claim_options,
+    invalidate_review_caches,
 )
 from knowledge_hub_web.thread_store import (
     append_thread_message,
@@ -101,11 +104,6 @@ def _render_assessment_cards(state: dict[str, Any]) -> None:
                 st.markdown(f"- **`{doc_id}`** ({title}): {snippet}")
 
 
-@st.cache_data(ttl=30, show_spinner=False)
-def _cached_list_claims(role: str) -> dict[str, Any]:
-    return list_claims(role=role)
-
-
 def render_assessment_view(thread: dict[str, Any], role: str) -> None:
     thread_id = str(thread.get("thread_id", ""))
     widget_key = thread_id or "draft_assess"
@@ -113,16 +111,7 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
     st.subheader("Claim Lookup & Preliminary Assessment")
     st.caption(f"Assessment Thread: `{display_thread_id}`")
 
-    claims_response = _cached_list_claims(role=role)
-    claim_options: list[str] = ["CLM-1004", "CLM-1001", "CLM-1007"]
-    if claims_response.get("ok"):
-        loaded_ids: list[str] = []
-        for item in claims_response.get("claims", []):
-            cid = str(item.get("claim_id", ""))
-            if cid:
-                loaded_ids.append(cid)
-        if loaded_ids:
-            claim_options = loaded_ids
+    claim_options = get_claim_options(role=role)
 
     default_claim = thread.get("claim_id") or "CLM-1004"
     default_index = 0
@@ -150,7 +139,7 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
             selected_claim = "CLM-1007"
             st.session_state[f"claim_select_{widget_key}"] = "CLM-1007"
 
-    claim_detail = get_claim(claim_id=selected_claim, role=role)
+    claim_detail = cached_get_claim(claim_id=selected_claim, role=role)
     if claim_detail.get("ok"):
         with st.expander(f"Claim Record — {selected_claim}", expanded=True):
             c1, c2, c3, c4 = st.columns(4)
@@ -261,6 +250,7 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
         if res.get("correlation_id"):
             st.session_state["last_correlation_id"] = res["correlation_id"]
         if res.get("ok"):
+            invalidate_review_caches()
             review = res.get("review", {})
             st.success(f"Review Request `{review.get('review_id')}` status: `{review.get('status')}`")
         else:

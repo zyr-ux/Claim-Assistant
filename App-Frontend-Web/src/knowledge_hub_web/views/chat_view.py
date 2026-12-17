@@ -1,15 +1,21 @@
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import streamlit as st
 
 from knowledge_hub_web.api_client import query_knowledge
-from knowledge_hub_web.config import ROLE_ACCESS_LEVELS, SOURCE_TYPES
+from knowledge_hub_web.config import ROLE_ACCESS_LEVELS, SOURCE_TYPES, TOP_K
 from knowledge_hub_web.thread_store import (
     append_thread_message,
     create_thread,
     get_thread_messages,
     update_thread_meta,
 )
+
+_CHAT_EXECUTOR = ThreadPoolExecutor(max_workers=4)
+
+
+_CHAT_EXECUTOR = ThreadPoolExecutor(max_workers=4)
 
 
 def _render_citations(citations: list[dict[str, Any]]) -> None:
@@ -38,25 +44,63 @@ def _render_citations(citations: list[dict[str, Any]]) -> None:
                 st.text(snippet)
 
 
+@st.fragment(run_every="0.3s")
+def _poll_pending_chat(thread_id: str) -> None:
+    pending_jobs = st.session_state.get("pending_chat_jobs", {})
+    job = pending_jobs.get(thread_id)
+    if not job:
+        return
+
+    future = job["future"]
+    if not future.done():
+        with st.chat_message("assistant"):
+            st.info("Searching KnowledgeHub...")
+        return
+
+    pending_jobs.pop(thread_id, None)
+    response = future.result()
+    if response.get("correlation_id"):
+        st.session_state["last_correlation_id"] = response["correlation_id"]
+
+    if not response.get("ok"):
+        err_code = response.get("error_code", "ERROR")
+        err_msg = response.get("message", "Query failed")
+        append_thread_message(
+            thread_id=thread_id,
+            sender="assistant",
+            content=f"{err_code}: {err_msg}",
+            payload={"is_error": True},
+        )
+        st.rerun(scope="app")
+
+    answer_text = str(response.get("answer", ""))
+    citations = response.get("citations", [])
+    applied_filters = {
+        "role": job["role"],
+        "access_levels": job["allowed_levels"],
+        "source_types": job["selected_sources"],
+        "top_k": job["top_k"],
+    }
+    append_thread_message(
+        thread_id=thread_id,
+        sender="assistant",
+        content=answer_text,
+        payload={
+            "citations": citations,
+            "applied_filters": applied_filters,
+            "retrieved_count": response.get("retrieved_count", 0),
+        },
+    )
+    st.rerun(scope="app")
+
+
 def render_chat_view(thread: dict[str, Any], role: str) -> None:
     thread_id = str(thread.get("thread_id", ""))
-    widget_key = thread_id or "draft_chat"
-    display_thread_id = thread_id or "New (unsaved)"
     st.subheader("Knowledge Base Q&A")
 
     allowed_levels = ROLE_ACCESS_LEVELS.get(role, [])
-    st.caption(f"Thread: `{display_thread_id}` | Active Role Access Levels: `{', '.join(allowed_levels)}`")
-
-    col_sources, col_topk = st.columns([3, 1])
-    with col_sources:
-        selected_sources = st.multiselect(
-            "Filter by Source Type",
-            options=SOURCE_TYPES,
-            default=SOURCE_TYPES,
-            key=f"sources_{widget_key}",
-        )
-    with col_topk:
-        top_k = st.slider("Top K", min_value=1, max_value=20, value=5, key=f"topk_{widget_key}")
+    selected_sources = SOURCE_TYPES
+    top_k = TOP_K
 
     messages: list[dict[str, Any]] = []
     if thread_id:
@@ -66,21 +110,22 @@ def render_chat_view(thread: dict[str, Any], role: str) -> None:
         content = str(msg["content"])
         payload = msg.get("payload", {})
         with st.chat_message(sender):
-            if sender == "assistant" and "insufficient evidence" in content.lower():
-                st.warning("Abstained — insufficient grounded evidence for your role/filter.")
-            st.markdown(content)
-            if sender == "assistant":
-                applied = payload.get("applied_filters")
-                if applied:
-                    st.caption(f"Applied Filters: `{applied}`")
-                _render_citations(payload.get("citations", []))
+            if payload.get("is_error"):
+                st.error(content)
+            else:
+                if sender == "assistant" and "insufficient evidence" in content.lower():
+                    st.warning("Abstained — insufficient grounded evidence for your role/filter.")
+                st.markdown(content)
+                if sender == "assistant":
+                    _render_citations(payload.get("citations", []))
+
+    pending_jobs = st.session_state.get("pending_chat_jobs", {})
+    if thread_id and thread_id in pending_jobs:
+        _poll_pending_chat(thread_id)
 
     prompt = st.chat_input("Ask a policy, SOP, or historical claim question...")
     if not prompt:
         return
-
-    with st.chat_message("user"):
-        st.markdown(prompt)
 
     short_title = prompt.strip()[:42]
     if len(prompt.strip()) > 42:
@@ -95,48 +140,21 @@ def render_chat_view(thread: dict[str, Any], role: str) -> None:
 
     append_thread_message(thread_id=thread_id, sender="user", content=prompt)
 
-    with st.chat_message("assistant"):
-        with st.spinner("Searching KnowledgeHub..."):
-            response = query_knowledge(
-                question=prompt,
-                role=role,
-                session_id=thread_id,
-                source_types=selected_sources,
-                top_k=top_k,
-            )
-
-        if response.get("correlation_id"):
-            st.session_state["last_correlation_id"] = response["correlation_id"]
-
-        if not response.get("ok"):
-            err_code = response.get("error_code", "ERROR")
-            err_msg = response.get("message", "Query failed")
-            st.error(f"{err_code}: {err_msg}")
-            return
-
-        answer_text = str(response.get("answer", ""))
-        citations = response.get("citations", [])
-        applied_filters = {
-            "role": role,
-            "access_levels": allowed_levels,
-            "source_types": selected_sources,
-            "top_k": top_k,
-        }
-
-        if "insufficient evidence" in answer_text.lower():
-            st.warning("Abstained — insufficient grounded evidence for your role/filter.")
-        st.markdown(answer_text)
-        st.caption(f"Applied Filters: `{applied_filters}`")
-        _render_citations(citations)
-
-        append_thread_message(
-            thread_id=thread_id,
-            sender="assistant",
-            content=answer_text,
-            payload={
-                "citations": citations,
-                "applied_filters": applied_filters,
-                "retrieved_count": response.get("retrieved_count", 0),
-            },
-        )
+    future = _CHAT_EXECUTOR.submit(
+        query_knowledge,
+        question=prompt,
+        role=role,
+        session_id=thread_id,
+        source_types=selected_sources,
+        top_k=top_k,
+    )
+    if "pending_chat_jobs" not in st.session_state:
+        st.session_state["pending_chat_jobs"] = {}
+    st.session_state["pending_chat_jobs"][thread_id] = {
+        "future": future,
+        "role": role,
+        "allowed_levels": allowed_levels,
+        "selected_sources": selected_sources,
+        "top_k": top_k,
+    }
     st.rerun()

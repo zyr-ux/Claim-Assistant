@@ -2,11 +2,18 @@ from typing import Any
 
 import streamlit as st
 
-from knowledge_hub_web.api_client import get_case_audit, list_claims, list_reviews, submit_review_decision
+from knowledge_hub_web.api_client import submit_review_decision
+from knowledge_hub_web.cache import (
+    cached_get_case_audit,
+    cached_list_reviews,
+    get_claim_options,
+    invalidate_review_caches,
+)
 
 VALID_DECISIONS = ["approve", "override", "request_more_information"]
 
 
+@st.fragment
 def _render_reviewer_queue(role: str) -> None:
     st.markdown("### Human Reviewer Queue")
     status_filter = st.selectbox(
@@ -20,7 +27,7 @@ def _render_reviewer_queue(role: str) -> None:
     if status_filter == "all":
         query_status = None
 
-    response = list_reviews(role=role, status=query_status)
+    response = cached_list_reviews(role=role, status=query_status)
     if response.get("correlation_id"):
         st.session_state["last_correlation_id"] = response["correlation_id"]
 
@@ -81,32 +88,20 @@ def _render_reviewer_queue(role: str) -> None:
                 if res.get("correlation_id"):
                     st.session_state["last_correlation_id"] = res["correlation_id"]
                 if res.get("ok"):
+                    invalidate_review_caches()
                     st.success(f"Decision `{decision}` recorded for `{review_id}`.")
                     st.rerun()
                 else:
                     st.error(f"{res.get('error_code', 'ERROR')}: {res.get('message', 'Decision failed')}")
 
 
-@st.cache_data(ttl=30, show_spinner=False)
-def _cached_list_claims(role: str) -> dict[str, Any]:
-    return list_claims(role=role)
-
-
+@st.fragment
 def _render_audit_timeline(role: str) -> None:
     st.markdown("### Case Audit Timeline")
-    claims_response = _cached_list_claims(role=role)
-    claim_options: list[str] = ["CLM-1004", "CLM-1001", "CLM-1007"]
-    if claims_response.get("ok"):
-        ids: list[str] = []
-        for item in claims_response.get("claims", []):
-            cid = str(item.get("claim_id", ""))
-            if cid:
-                ids.append(cid)
-        if ids:
-            claim_options = ids
+    claim_options = get_claim_options(role=role)
 
     case_id = st.selectbox("Select Case / Claim ID", options=claim_options, index=0, key="audit_case_select")
-    audit_response = get_case_audit(case_id=case_id, role=role)
+    audit_response = cached_get_case_audit(case_id=case_id, role=role)
     if audit_response.get("correlation_id"):
         st.session_state["last_correlation_id"] = audit_response["correlation_id"]
 
@@ -145,11 +140,15 @@ def _render_eval_scorecard() -> None:
 
 def render_review_audit_view(role: str) -> None:
     tab_queue, tab_audit, tab_eval = st.tabs(
-        ["Human Reviewer Queue", "Case Audit Timeline", "Evaluation Scorecard"]
+        ["Human Reviewer Queue", "Case Audit Timeline", "Evaluation Scorecard"],
+        on_change="rerun",
     )
-    with tab_queue:
-        _render_reviewer_queue(role=role)
-    with tab_audit:
-        _render_audit_timeline(role=role)
-    with tab_eval:
-        _render_eval_scorecard()
+    if tab_queue.open:
+        with tab_queue:
+            _render_reviewer_queue(role=role)
+    if tab_audit.open:
+        with tab_audit:
+            _render_audit_timeline(role=role)
+    if tab_eval.open:
+        with tab_eval:
+            _render_eval_scorecard()
