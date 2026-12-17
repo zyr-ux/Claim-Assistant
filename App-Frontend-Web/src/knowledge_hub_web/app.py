@@ -26,7 +26,27 @@ def _init_session_state() -> None:
         st.session_state["last_correlation_id"] = ""
 
 
-def _render_top_bar() -> str:
+@st.cache_data(ttl=30, show_spinner=False)
+def _cached_check_health() -> dict[str, object]:
+    return check_health()
+
+
+def _render_health_status(health_slot: st.delta_generator.DeltaGenerator) -> None:
+    health = _cached_check_health()
+    with health_slot.container():
+        if health.get("ok") and health.get("status") == "ok":
+            st.success("API: Online (SQLite + ChromaDB)")
+        elif health.get("ok"):
+            st.warning(f"API: {health.get('status', 'degraded')}")
+        else:
+            st.error("API: Offline")
+
+        corr_id = st.session_state.get("last_correlation_id", "")
+        if corr_id:
+            st.caption(f"Trace ID: `{corr_id}`")
+
+
+def _render_top_bar() -> tuple[str, st.delta_generator.DeltaGenerator]:
     col_brand, col_role, col_health = st.columns([3, 2, 2])
     with col_brand:
         st.title("KnowledgeHub")
@@ -53,38 +73,29 @@ def _render_top_bar() -> str:
         st.session_state["active_role"] = selected_role
 
     with col_health:
-        health = check_health()
-        if health.get("ok") and health.get("status") == "ok":
-            st.success("API: Online (SQLite + ChromaDB)")
-        elif health.get("ok"):
-            st.warning(f"API: {health.get('status', 'degraded')}")
-        else:
-            st.error("API: Offline")
+        health_slot = st.empty()
+        health_slot.info("API: Checking...")
 
-        corr_id = st.session_state.get("last_correlation_id", "")
-        if corr_id:
-            st.caption(f"Trace ID: `{corr_id}`")
-
-    return str(st.session_state["active_role"])
+    return str(st.session_state["active_role"]), health_slot
 
 
 def _render_sidebar(role: str) -> None:
     with st.sidebar:
         st.markdown("## Navigation")
         btn_chat, btn_assess = st.columns(2)
-        if btn_chat.button("Chat", use_container_width=True, type="primary"):
+        if btn_chat.button("Chat", width="stretch", type="primary"):
             new_chat = create_thread(mode="chat", role=role)
             st.session_state["active_thread_id"] = new_chat["thread_id"]
             st.session_state["active_view"] = "chat"
             st.rerun()
 
-        if btn_assess.button("Assessment", use_container_width=True, type="primary"):
+        if btn_assess.button("Assessment", width="stretch", type="primary"):
             new_assess = create_thread(mode="assessment", role=role)
             st.session_state["active_thread_id"] = new_assess["thread_id"]
             st.session_state["active_view"] = "assessment"
             st.rerun()
 
-        if st.button("Reviewer Queue & Audit", use_container_width=True):
+        if st.button("Reviewer Queue & Audit", width="stretch"):
             st.session_state["active_view"] = "review_audit"
             st.rerun()
 
@@ -109,11 +120,11 @@ def _render_sidebar(role: str) -> None:
                     label = f"▶ {label}"
 
                 col_open, col_del = st.columns([5, 1])
-                if col_open.button(label, key=f"open_{tid}", use_container_width=True):
+                if col_open.button(label, key=f"open_{tid}", width="stretch"):
                     st.session_state["active_thread_id"] = tid
                     st.session_state["active_view"] = mode
                     st.rerun()
-                if col_del.button("✕", key=f"del_{tid}", use_container_width=True):
+                if col_del.button("✕", key=f"del_{tid}", width="stretch"):
                     delete_thread(tid)
                     if tid == active_thread_id:
                         remaining = list_threads(limit=1)
@@ -127,39 +138,45 @@ def _render_sidebar(role: str) -> None:
                     st.rerun()
 
         st.divider()
-        with st.expander("Corpus Ingestion", expanded=False):
-            doc_id = st.text_input("Optional Document ID", placeholder="e.g. POL-001", key="ingest_doc_id")
-            if st.button("Run Ingest / Re-index", use_container_width=True):
-                with st.spinner("Indexing corpus..."):
-                    res = ingest_documents(role=role, document_id=doc_id)
-                if res.get("ok"):
-                    st.success(f"Indexed {res.get('indexed_chunks', 0)} chunks.")
-                else:
-                    st.error(f"{res.get('error_code', 'ERROR')}: {res.get('message', 'Ingest failed')}")
+        _render_ingest_expander(role=role)
+
+
+@st.fragment
+def _render_ingest_expander(role: str) -> None:
+    with st.expander("Corpus Ingestion", expanded=False):
+        doc_id = st.text_input("Optional Document ID", placeholder="e.g. POL-001", key="ingest_doc_id")
+        if st.button("Run Ingest / Re-index", width="stretch"):
+            with st.spinner("Indexing corpus..."):
+                res = ingest_documents(role=role, document_id=doc_id)
+            if res.get("ok"):
+                st.success(f"Indexed {res.get('indexed_chunks', 0)} chunks.")
+            else:
+                st.error(f"{res.get('error_code', 'ERROR')}: {res.get('message', 'Ingest failed')}")
 
 
 def main() -> None:
     st.set_page_config(page_title="KnowledgeHub — Northstar Assurance", layout="wide")
     _init_session_state()
-    role = _render_top_bar()
+    role, health_slot = _render_top_bar()
     _render_sidebar(role=role)
 
     st.divider()
     active_view = st.session_state.get("active_view", "chat")
     if active_view == "review_audit":
         render_review_audit_view(role=role)
-        return
-
-    active_thread_id = str(st.session_state.get("active_thread_id", ""))
-    thread = get_thread(active_thread_id)
-    if thread is None:
-        thread = create_thread(mode=active_view, role=role)
-        st.session_state["active_thread_id"] = thread["thread_id"]
-
-    if active_view == "assessment":
-        render_assessment_view(thread=thread, role=role)
     else:
-        render_chat_view(thread=thread, role=role)
+        active_thread_id = str(st.session_state.get("active_thread_id", ""))
+        thread = get_thread(active_thread_id)
+        if thread is None:
+            thread = create_thread(mode=active_view, role=role)
+            st.session_state["active_thread_id"] = thread["thread_id"]
+
+        if active_view == "assessment":
+            render_assessment_view(thread=thread, role=role)
+        else:
+            render_chat_view(thread=thread, role=role)
+
+    _render_health_status(health_slot)
 
 
 if __name__ == "__main__":

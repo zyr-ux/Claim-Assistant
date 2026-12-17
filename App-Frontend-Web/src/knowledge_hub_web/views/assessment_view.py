@@ -96,12 +96,17 @@ def _render_assessment_cards(state: dict[str, Any]) -> None:
                 st.markdown(f"- **`{doc_id}`** ({title}): {snippet}")
 
 
+@st.cache_data(ttl=30, show_spinner=False)
+def _cached_list_claims(role: str) -> dict[str, Any]:
+    return list_claims(role=role)
+
+
 def render_assessment_view(thread: dict[str, Any], role: str) -> None:
     thread_id = str(thread["thread_id"])
     st.subheader("Claim Lookup & Preliminary Assessment")
     st.caption(f"Assessment Thread: `{thread_id}`")
 
-    claims_response = list_claims(role=role)
+    claims_response = _cached_list_claims(role=role)
     claim_options: list[str] = ["CLM-1004", "CLM-1001", "CLM-1007"]
     if claims_response.get("ok"):
         loaded_ids: list[str] = []
