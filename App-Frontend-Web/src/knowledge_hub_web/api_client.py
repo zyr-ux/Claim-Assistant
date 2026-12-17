@@ -1,12 +1,15 @@
 import json
+import threading
 from collections.abc import Iterator
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
 from knowledge_hub_web.config import API_BASE_URL
 
 _DEFAULT_HTTPX_CLIENT = httpx.Client
+_CLIENT_LOCK = threading.Lock()
 _SHARED_CLIENTS: dict[tuple[str, float], httpx.Client] = {}
 
 
@@ -14,11 +17,12 @@ def _get_client(base_url: str, timeout: float) -> httpx.Client:
     if httpx.Client is not _DEFAULT_HTTPX_CLIENT:
         return httpx.Client(base_url=base_url, timeout=timeout)
     cache_key = (base_url, timeout)
-    client = _SHARED_CLIENTS.get(cache_key)
-    if client is None or client.is_closed:
-        client = httpx.Client(base_url=base_url, timeout=timeout)
-        _SHARED_CLIENTS[cache_key] = client
-    return client
+    with _CLIENT_LOCK:
+        client = _SHARED_CLIENTS.get(cache_key)
+        if client is None or client.is_closed:
+            client = httpx.Client(base_url=base_url, timeout=timeout)
+            _SHARED_CLIENTS[cache_key] = client
+        return client
 
 
 def _build_headers(role: str, session_id: str | None = None) -> dict[str, str]:
@@ -55,17 +59,41 @@ def _parse_response(response: httpx.Response) -> dict[str, Any]:
     return {"ok": True, "data": data, "correlation_id": correlation_id}
 
 
-def check_health(base_url: str = API_BASE_URL, timeout: float = 5.0) -> dict[str, Any]:
+def _request(
+    method: str,
+    path: str,
+    base_url: str,
+    timeout: float,
+    headers: dict[str, str] | None = None,
+    json_payload: dict[str, Any] | None = None,
+    params: dict[str, str] | None = None,
+    connection_error_message: str | None = None,
+) -> dict[str, Any]:
     try:
         client = _get_client(base_url, timeout)
-        response = client.get("/health")
+        response = client.request(
+            method,
+            path,
+            headers=headers,
+            json=json_payload,
+            params=params,
+        )
         return _parse_response(response)
     except httpx.HTTPError as exc:
-        return {
-            "ok": False,
-            "error_code": "CONNECTION_ERROR",
-            "message": f"Cannot reach backend at {base_url}: {type(exc).__name__}",
-        }
+        message = str(exc)
+        if connection_error_message is not None:
+            message = f"{connection_error_message}: {type(exc).__name__}"
+        return {"ok": False, "error_code": "CONNECTION_ERROR", "message": message}
+
+
+def check_health(base_url: str = API_BASE_URL, timeout: float = 5.0) -> dict[str, Any]:
+    return _request(
+        "GET",
+        "/health",
+        base_url=base_url,
+        timeout=timeout,
+        connection_error_message=f"Cannot reach backend at {base_url}",
+    )
 
 
 def ingest_documents(
@@ -74,19 +102,18 @@ def ingest_documents(
     base_url: str = API_BASE_URL,
     timeout: float = 120.0,
 ) -> dict[str, Any]:
-    payload: dict[str, Any] = {}
+    payload: dict[str, Any] | None = None
     if document_id is not None and document_id.strip():
-        payload["document_id"] = document_id.strip()
+        payload = {"document_id": document_id.strip()}
 
-    try:
-        client = _get_client(base_url, timeout)
-        if payload:
-            response = client.post("/documents/ingest", json=payload, headers=_build_headers(role))
-        else:
-            response = client.post("/documents/ingest", headers=_build_headers(role))
-        return _parse_response(response)
-    except httpx.HTTPError as exc:
-        return {"ok": False, "error_code": "CONNECTION_ERROR", "message": str(exc)}
+    return _request(
+        "POST",
+        "/documents/ingest",
+        base_url=base_url,
+        timeout=timeout,
+        headers=_build_headers(role),
+        json_payload=payload,
+    )
 
 
 def query_knowledge(
@@ -107,34 +134,29 @@ def query_knowledge(
     if session_id is not None and session_id.strip():
         payload["session_id"] = session_id.strip()
 
-    try:
-        client = _get_client(base_url, timeout)
-        response = client.post(
-            "/knowledge/query",
-            json=payload,
-            headers=_build_headers(role, session_id=session_id),
-        )
-        return _parse_response(response)
-    except httpx.HTTPError as exc:
-        return {"ok": False, "error_code": "CONNECTION_ERROR", "message": str(exc)}
+    return _request(
+        "POST",
+        "/knowledge/query",
+        base_url=base_url,
+        timeout=timeout,
+        headers=_build_headers(role, session_id=session_id),
+        json_payload=payload,
+    )
 
 
 def list_claims(role: str, base_url: str = API_BASE_URL, timeout: float = 15.0) -> dict[str, Any]:
-    try:
-        client = _get_client(base_url, timeout)
-        response = client.get("/claims", headers=_build_headers(role))
-        return _parse_response(response)
-    except httpx.HTTPError as exc:
-        return {"ok": False, "error_code": "CONNECTION_ERROR", "message": str(exc)}
+    return _request("GET", "/claims", base_url=base_url, timeout=timeout, headers=_build_headers(role))
 
 
 def get_claim(claim_id: str, role: str, base_url: str = API_BASE_URL, timeout: float = 15.0) -> dict[str, Any]:
-    try:
-        client = _get_client(base_url, timeout)
-        response = client.get(f"/claims/{claim_id}", headers=_build_headers(role))
-        return _parse_response(response)
-    except httpx.HTTPError as exc:
-        return {"ok": False, "error_code": "CONNECTION_ERROR", "message": str(exc)}
+    safe_claim_id = quote(claim_id, safe="")
+    return _request(
+        "GET",
+        f"/claims/{safe_claim_id}",
+        base_url=base_url,
+        timeout=timeout,
+        headers=_build_headers(role),
+    )
 
 
 def stream_preliminary_assessment(
@@ -145,6 +167,7 @@ def stream_preliminary_assessment(
     base_url: str = API_BASE_URL,
     timeout: float = 120.0,
 ) -> Iterator[dict[str, Any]]:
+    safe_claim_id = quote(claim_id, safe="")
     payload = {
         "thread_id": thread_id,
         "max_steps": max_steps,
@@ -154,32 +177,41 @@ def stream_preliminary_assessment(
         client = _get_client(base_url, timeout)
         with client.stream(
             "POST",
-            f"/claims/{claim_id}/preliminary-assessment",
+            f"/claims/{safe_claim_id}/preliminary-assessment",
             json=payload,
             headers=_build_headers(role),
         ) as response:
-                correlation_id = response.headers.get("X-Correlation-Id", "")
-                if response.status_code >= 400:
-                    raw = response.read().decode("utf-8", errors="replace")
-                    try:
-                        err = json.loads(raw)
-                    except ValueError:
-                        err = {"error_code": f"HTTP_{response.status_code}", "message": raw}
+            correlation_id = response.headers.get("X-Correlation-Id", "")
+            if response.status_code >= 400:
+                raw = response.read().decode("utf-8", errors="replace")
+                try:
+                    err = json.loads(raw)
+                except ValueError:
+                    err = {"error_code": f"HTTP_{response.status_code}", "message": raw}
+                yield {
+                    "event": "failed",
+                    "error_code": err.get("error_code", f"HTTP_{response.status_code}"),
+                    "error": err.get("message", "Assessment failed"),
+                    "correlation_id": correlation_id,
+                }
+                return
+
+            for line in response.iter_lines():
+                cleaned = line.strip()
+                if not cleaned:
+                    continue
+                try:
+                    event = json.loads(cleaned)
+                except ValueError as exc:
                     yield {
                         "event": "failed",
-                        "error_code": err.get("error_code", f"HTTP_{response.status_code}"),
-                        "error": err.get("message", "Assessment failed"),
+                        "error_code": "INVALID_STREAM_PAYLOAD",
+                        "error": f"Malformed stream event: {exc}",
                         "correlation_id": correlation_id,
                     }
                     return
-
-                for line in response.iter_lines():
-                    cleaned = line.strip()
-                    if not cleaned:
-                        continue
-                    event = json.loads(cleaned)
-                    event["correlation_id"] = correlation_id
-                    yield event
+                event["correlation_id"] = correlation_id
+                yield event
     except httpx.HTTPError as exc:
         yield {"event": "failed", "error_code": "CONNECTION_ERROR", "error": str(exc)}
 
@@ -194,22 +226,21 @@ def submit_claim_for_review(
     base_url: str = API_BASE_URL,
     timeout: float = 30.0,
 ) -> dict[str, Any]:
+    safe_claim_id = quote(claim_id, safe="")
     payload = {
         "thread_id": thread_id,
         "ai_recommendation": ai_recommendation,
         "summary": summary,
         "idempotency_key": idempotency_key,
     }
-    try:
-        client = _get_client(base_url, timeout)
-        response = client.post(
-            f"/claims/{claim_id}/submit-for-review",
-            json=payload,
-            headers=_build_headers(role),
-        )
-        return _parse_response(response)
-    except httpx.HTTPError as exc:
-        return {"ok": False, "error_code": "CONNECTION_ERROR", "message": str(exc)}
+    return _request(
+        "POST",
+        f"/claims/{safe_claim_id}/submit-for-review",
+        base_url=base_url,
+        timeout=timeout,
+        headers=_build_headers(role),
+        json_payload=payload,
+    )
 
 
 def list_reviews(
@@ -221,12 +252,14 @@ def list_reviews(
     params: dict[str, str] = {}
     if status is not None and status.strip():
         params["status"] = status.strip()
-    try:
-        client = _get_client(base_url, timeout)
-        response = client.get("/reviews", params=params, headers=_build_headers(role))
-        return _parse_response(response)
-    except httpx.HTTPError as exc:
-        return {"ok": False, "error_code": "CONNECTION_ERROR", "message": str(exc)}
+    return _request(
+        "GET",
+        "/reviews",
+        base_url=base_url,
+        timeout=timeout,
+        headers=_build_headers(role),
+        params=params,
+    )
 
 
 def submit_review_decision(
@@ -238,21 +271,20 @@ def submit_review_decision(
     base_url: str = API_BASE_URL,
     timeout: float = 60.0,
 ) -> dict[str, Any]:
+    safe_review_id = quote(review_id, safe="")
     payload: dict[str, Any] = {
         "decision": decision,
         "reviewer_id": reviewer_id,
         "reason": reason,
     }
-    try:
-        client = _get_client(base_url, timeout)
-        response = client.post(
-            f"/reviews/{review_id}/decision",
-            json=payload,
-            headers=_build_headers(role),
-        )
-        return _parse_response(response)
-    except httpx.HTTPError as exc:
-        return {"ok": False, "error_code": "CONNECTION_ERROR", "message": str(exc)}
+    return _request(
+        "POST",
+        f"/reviews/{safe_review_id}/decision",
+        base_url=base_url,
+        timeout=timeout,
+        headers=_build_headers(role),
+        json_payload=payload,
+    )
 
 
 def get_case_audit(
@@ -261,9 +293,11 @@ def get_case_audit(
     base_url: str = API_BASE_URL,
     timeout: float = 15.0,
 ) -> dict[str, Any]:
-    try:
-        client = _get_client(base_url, timeout)
-        response = client.get(f"/cases/{case_id}/audit", headers=_build_headers(role))
-        return _parse_response(response)
-    except httpx.HTTPError as exc:
-        return {"ok": False, "error_code": "CONNECTION_ERROR", "message": str(exc)}
+    safe_case_id = quote(case_id, safe="")
+    return _request(
+        "GET",
+        f"/cases/{safe_case_id}/audit",
+        base_url=base_url,
+        timeout=timeout,
+        headers=_build_headers(role),
+    )

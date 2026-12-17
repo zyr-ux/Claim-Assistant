@@ -1,21 +1,17 @@
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import streamlit as st
 
 from knowledge_hub_web.api_client import query_knowledge
+from knowledge_hub_web.cache import get_chat_executor
 from knowledge_hub_web.config import ROLE_ACCESS_LEVELS, SOURCE_TYPES, TOP_K
+from knowledge_hub_web.helpers import record_correlation_id
 from knowledge_hub_web.thread_store import (
     append_thread_message,
     create_thread,
     get_thread_messages,
     update_thread_meta,
 )
-
-_CHAT_EXECUTOR = ThreadPoolExecutor(max_workers=4)
-
-
-_CHAT_EXECUTOR = ThreadPoolExecutor(max_workers=4)
 
 
 def _render_citations(citations: list[dict[str, Any]]) -> None:
@@ -44,24 +40,8 @@ def _render_citations(citations: list[dict[str, Any]]) -> None:
                 st.text(snippet)
 
 
-@st.fragment(run_every="0.3s")
-def _poll_pending_chat(thread_id: str) -> None:
-    pending_jobs = st.session_state.get("pending_chat_jobs", {})
-    job = pending_jobs.get(thread_id)
-    if not job:
-        return
-
-    future = job["future"]
-    if not future.done():
-        with st.chat_message("assistant"):
-            st.info("Searching KnowledgeHub...")
-        return
-
-    pending_jobs.pop(thread_id, None)
-    response = future.result()
-    if response.get("correlation_id"):
-        st.session_state["last_correlation_id"] = response["correlation_id"]
-
+def _persist_chat_job_result(thread_id: str, job: dict[str, Any], response: dict[str, Any]) -> None:
+    record_correlation_id(response)
     if not response.get("ok"):
         err_code = response.get("error_code", "ERROR")
         err_msg = response.get("message", "Query failed")
@@ -71,7 +51,7 @@ def _poll_pending_chat(thread_id: str) -> None:
             content=f"{err_code}: {err_msg}",
             payload={"is_error": True},
         )
-        st.rerun(scope="app")
+        return
 
     answer_text = str(response.get("answer", ""))
     citations = response.get("citations", [])
@@ -91,11 +71,40 @@ def _poll_pending_chat(thread_id: str) -> None:
             "retrieved_count": response.get("retrieved_count", 0),
         },
     )
+
+
+def _drain_completed_chat_jobs(active_thread_id: str) -> None:
+    pending_jobs = st.session_state.get("pending_chat_jobs", {})
+    completed_ids: list[str] = []
+    for job_thread_id, job in pending_jobs.items():
+        if job_thread_id != active_thread_id and job["future"].done():
+            completed_ids.append(job_thread_id)
+    for job_thread_id in completed_ids:
+        finished_job = pending_jobs.pop(job_thread_id)
+        _persist_chat_job_result(job_thread_id, finished_job, finished_job["future"].result())
+
+
+@st.fragment(run_every="0.3s")
+def _poll_pending_chat(thread_id: str) -> None:
+    pending_jobs = st.session_state.get("pending_chat_jobs", {})
+    job = pending_jobs.get(thread_id)
+    if not job:
+        return
+
+    future = job["future"]
+    if not future.done():
+        with st.chat_message("assistant"):
+            st.info("Searching KnowledgeHub...")
+        return
+
+    pending_jobs.pop(thread_id, None)
+    _persist_chat_job_result(thread_id, job, future.result())
     st.rerun(scope="app")
 
 
 def render_chat_view(thread: dict[str, Any], role: str) -> None:
     thread_id = str(thread.get("thread_id", ""))
+    _drain_completed_chat_jobs(thread_id)
     st.subheader("Knowledge Base Q&A")
 
     allowed_levels = ROLE_ACCESS_LEVELS.get(role, [])
@@ -140,7 +149,7 @@ def render_chat_view(thread: dict[str, Any], role: str) -> None:
 
     append_thread_message(thread_id=thread_id, sender="user", content=prompt)
 
-    future = _CHAT_EXECUTOR.submit(
+    future = get_chat_executor().submit(
         query_knowledge,
         question=prompt,
         role=role,

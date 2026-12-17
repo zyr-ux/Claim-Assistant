@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import threading
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -7,40 +8,47 @@ from typing import Any
 
 from knowledge_hub_web.config import UI_DB_PATH
 
+_SCHEMA_LOCK = threading.Lock()
+_INITIALIZED_DBS: set[Path] = set()
+
 
 def _connect(db_path: Path | None = None) -> sqlite3.Connection:
     target = db_path
     if target is None:
         target = UI_DB_PATH
+    resolved = target.resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(target))
     conn.row_factory = sqlite3.Row
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS threads (
-            thread_id TEXT PRIMARY KEY,
-            mode TEXT NOT NULL,
-            title TEXT NOT NULL,
-            role TEXT NOT NULL,
-            claim_id TEXT,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        )
-        """
-    )
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS thread_messages (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            thread_id TEXT NOT NULL,
-            sender TEXT NOT NULL,
-            content TEXT NOT NULL,
-            payload_json TEXT NOT NULL,
-            created_at TEXT NOT NULL
-        )
-        """
-    )
-    conn.commit()
+    with _SCHEMA_LOCK:
+        if resolved not in _INITIALIZED_DBS:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS threads (
+                    thread_id TEXT PRIMARY KEY,
+                    mode TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    claim_id TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS thread_messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    thread_id TEXT NOT NULL,
+                    sender TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.commit()
+            _INITIALIZED_DBS.add(resolved)
     return conn
 
 
@@ -126,26 +134,19 @@ def update_thread_meta(
     conn = _connect(db_path)
     try:
         now = datetime.now(UTC).isoformat()
-        if title is not None and claim_id is not None:
-            conn.execute(
-                "UPDATE threads SET title = ?, claim_id = ?, updated_at = ? WHERE thread_id = ?",
-                (title, claim_id, now, thread_id),
-            )
-        elif title is not None:
-            conn.execute(
-                "UPDATE threads SET title = ?, updated_at = ? WHERE thread_id = ?",
-                (title, now, thread_id),
-            )
-        elif claim_id is not None:
-            conn.execute(
-                "UPDATE threads SET claim_id = ?, updated_at = ? WHERE thread_id = ?",
-                (claim_id, now, thread_id),
-            )
-        else:
-            conn.execute(
-                "UPDATE threads SET updated_at = ? WHERE thread_id = ?",
-                (now, thread_id),
-            )
+        assignments: list[str] = []
+        params: list[str] = []
+        if title is not None:
+            assignments.append("title = ?")
+            params.append(title)
+        if claim_id is not None:
+            assignments.append("claim_id = ?")
+            params.append(claim_id)
+        assignments.append("updated_at = ?")
+        params.append(now)
+        params.append(thread_id)
+        sql = f"UPDATE threads SET {', '.join(assignments)} WHERE thread_id = ?"
+        conn.execute(sql, tuple(params))
         conn.commit()
     finally:
         conn.close()

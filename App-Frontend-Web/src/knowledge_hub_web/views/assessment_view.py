@@ -7,11 +7,8 @@ from knowledge_hub_web.api_client import (
     stream_preliminary_assessment,
     submit_claim_for_review,
 )
-from knowledge_hub_web.cache import (
-    cached_get_claim,
-    get_claim_options,
-    invalidate_review_caches,
-)
+from knowledge_hub_web.cache import cached_get_claim, get_claim_options, invalidate_review_caches
+from knowledge_hub_web.helpers import record_correlation_id, render_api_error
 from knowledge_hub_web.thread_store import (
     append_thread_message,
     create_thread,
@@ -104,6 +101,10 @@ def _render_assessment_cards(state: dict[str, Any]) -> None:
                 st.markdown(f"- **`{doc_id}`** ({title}): {snippet}")
 
 
+def _set_claim_preset(widget_key: str, claim_id: str) -> None:
+    st.session_state[f"claim_select_{widget_key}"] = claim_id
+
+
 def render_assessment_view(thread: dict[str, Any], role: str) -> None:
     thread_id = str(thread.get("thread_id", ""))
     widget_key = thread_id or "draft_assess"
@@ -128,16 +129,25 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
         )
     with col_presets:
         st.caption("Quick Demo Presets:")
-        p1, p2, p3 = st.columns(3)
-        if p1.button("CLM-1004 (Hero)", key=f"preset_1004_{widget_key}"):
-            selected_claim = "CLM-1004"
-            st.session_state[f"claim_select_{widget_key}"] = "CLM-1004"
-        if p2.button("CLM-1001 (HITL)", key=f"preset_1001_{widget_key}"):
-            selected_claim = "CLM-1001"
-            st.session_state[f"claim_select_{widget_key}"] = "CLM-1001"
-        if p3.button("CLM-1007 (Cancelled)", key=f"preset_1007_{widget_key}"):
-            selected_claim = "CLM-1007"
-            st.session_state[f"claim_select_{widget_key}"] = "CLM-1007"
+        with st.container(horizontal=True):
+            st.button(
+                "CLM-1004 (Hero)",
+                key=f"preset_1004_{widget_key}",
+                on_click=_set_claim_preset,
+                args=(widget_key, "CLM-1004"),
+            )
+            st.button(
+                "CLM-1001 (HITL)",
+                key=f"preset_1001_{widget_key}",
+                on_click=_set_claim_preset,
+                args=(widget_key, "CLM-1001"),
+            )
+            st.button(
+                "CLM-1007 (Cancelled)",
+                key=f"preset_1007_{widget_key}",
+                on_click=_set_claim_preset,
+                args=(widget_key, "CLM-1007"),
+            )
 
     claim_detail = cached_get_claim(claim_id=selected_claim, role=role)
     if claim_detail.get("ok"):
@@ -149,7 +159,7 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
             c4.metric("Status", str(claim_detail.get("claim_status", "")))
             st.write(claim_detail.get("reported_description", ""))
     elif claim_detail.get("error_code"):
-        st.error(f"{claim_detail['error_code']}: {claim_detail.get('message', 'Failed to load claim')}")
+        render_api_error(claim_detail, "Failed to load claim")
 
     if st.button("Run Preliminary Assessment (Streaming)", type="primary", key=f"run_assess_{widget_key}"):
         if not thread_id:
@@ -177,8 +187,7 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
             thread_id=thread_id,
             role=role,
         ):
-            if event.get("correlation_id"):
-                st.session_state["last_correlation_id"] = event["correlation_id"]
+            record_correlation_id(event)
             collected_events.append(event)
             event_name = str(event.get("event", ""))
             seen_events.append(event_name)
@@ -247,11 +256,10 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
             idempotency_key=idem_key.strip() or f"idem-{uuid.uuid4().hex[:6]}",
             role=role,
         )
-        if res.get("correlation_id"):
-            st.session_state["last_correlation_id"] = res["correlation_id"]
+        record_correlation_id(res)
         if res.get("ok"):
             invalidate_review_caches()
             review = res.get("review", {})
             st.success(f"Review Request `{review.get('review_id')}` status: `{review.get('status')}`")
         else:
-            st.error(f"{res.get('error_code', 'ERROR')}: {res.get('message', 'Submit failed')}")
+            render_api_error(res, "Submit failed")

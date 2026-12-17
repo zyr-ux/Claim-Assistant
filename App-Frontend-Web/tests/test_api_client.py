@@ -82,6 +82,31 @@ def test_stream_assessment_and_connection_error(monkeypatch: Any) -> None:
     assert err_events[0]["error_code"] == "CLAIM_NOT_FOUND"
 
 
+def test_stream_assessment_malformed_ndjson(monkeypatch: Any) -> None:
+    def _bad_stream_handler(request: httpx.Request) -> httpx.Response:
+        del request
+        return httpx.Response(
+            200,
+            content=b"not-valid-json\n",
+            headers={"X-Correlation-Id": "corr-bad", "content-type": "application/x-ndjson"},
+        )
+
+    transport = httpx.MockTransport(_bad_stream_handler)
+    original_client = httpx.Client
+
+    def _patched_client(*args: Any, **kwargs: Any) -> httpx.Client:
+        kwargs["transport"] = transport
+        return original_client(*args, **kwargs)
+
+    monkeypatch.setattr("knowledge_hub_web.api_client.httpx.Client", _patched_client)
+
+    events = list(stream_preliminary_assessment(claim_id="CLM-1004", thread_id="t-bad", role="claims_officer"))
+    assert len(events) == 1
+    assert events[0]["event"] == "failed"
+    assert events[0]["error_code"] == "INVALID_STREAM_PAYLOAD"
+    assert events[0]["correlation_id"] == "corr-bad"
+
+
 def test_review_decision_and_unreachable_health(monkeypatch: Any) -> None:
     def _broken_client(*args: Any, **kwargs: Any) -> httpx.Client:
         del args, kwargs

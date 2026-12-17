@@ -5,6 +5,7 @@ import streamlit as st
 from knowledge_hub_web.api_client import ingest_documents
 from knowledge_hub_web.cache import cached_check_health
 from knowledge_hub_web.config import ROLE_LABELS
+from knowledge_hub_web.helpers import render_api_error
 from knowledge_hub_web.thread_store import delete_thread, get_thread, list_threads
 from knowledge_hub_web.views.assessment_view import render_assessment_view
 from knowledge_hub_web.views.chat_view import render_chat_view
@@ -12,46 +13,14 @@ from knowledge_hub_web.views.review_audit_view import render_review_audit_view
 
 LOGO_PATH = Path(__file__).resolve().parents[2] / "assets" / "logo.svg"
 
-def _init_session_state() -> None:
-    if "active_role" not in st.session_state:
-        st.session_state["active_role"] = "claims_officer"
-    if "active_view" not in st.session_state:
-        st.session_state["active_view"] = "chat"
-    if "active_thread_id" not in st.session_state:
-        existing = list_threads(limit=1)
-        if existing:
-            st.session_state["active_thread_id"] = existing[0]["thread_id"]
-            st.session_state["active_view"] = existing[0]["mode"]
-        else:
-            st.session_state["active_thread_id"] = ""
-            st.session_state["active_view"] = "chat"
-    if "last_correlation_id" not in st.session_state:
-        st.session_state["last_correlation_id"] = ""
-
-
-def _render_health_status() -> None:
-    health = cached_check_health()
-    if health.get("ok") and health.get("status") == "ok":
-        st.success("Server: Online (SQLite + ChromaDB)")
-    elif health.get("ok"):
-        st.warning(f"Server: {health.get('status', 'degraded')}")
-    else:
-        st.error("Server: Offline")
-
-
-def _render_correlation_id(corr_slot: st.delta_generator.DeltaGenerator) -> None:
-    corr_id = st.session_state.get("last_correlation_id", "")
-    if corr_id:
-        corr_slot.caption(f"Trace ID: `{corr_id}`")
-
-
-def _render_thread_list_styles() -> None:
+def render_thread_list_styles() -> None:
     st.html(
         """
         <style>
         [class*="st-key-thread_row_"] {
             border-radius: 0.5rem;
             padding: 0 0.25rem;
+            margin-bottom: 0.25rem;
             transition: background-color 0.15s ease;
         }
         [class*="st-key-thread_row_"]:hover {
@@ -86,12 +55,11 @@ def _render_thread_list_styles() -> None:
         }
         [class*="st-key-del_"] {
             opacity: 0;
-            pointer-events: none;
             transition: opacity 0.15s ease;
         }
-        [class*="st-key-thread_row_"]:hover [class*="st-key-del_"] {
+        [class*="st-key-thread_row_"]:hover [class*="st-key-del_"],
+        [class*="st-key-thread_row_"]:focus-within [class*="st-key-del_"] {
             opacity: 1;
-            pointer-events: auto;
         }
         [class*="st-key-del_"] button,
         [class*="st-key-del_"] button:hover,
@@ -106,9 +74,45 @@ def _render_thread_list_styles() -> None:
     )
 
 
+def _init_session_state() -> None:
+    if "active_role" not in st.session_state:
+        st.session_state["active_role"] = "claims_officer"
+    if "active_view" not in st.session_state:
+        st.session_state["active_view"] = "chat"
+    if "active_thread_id" not in st.session_state:
+        st.session_state["active_thread_id"] = ""
+    if "last_correlation_id" not in st.session_state:
+        st.session_state["last_correlation_id"] = ""
+
+
+def _render_health_status() -> None:
+    health = cached_check_health()
+    if health.get("ok") and health.get("status") == "ok":
+        st.success("Server: Online (SQLite + ChromaDB)")
+    elif health.get("ok"):
+        st.warning(f"Server: {health.get('status', 'degraded')}")
+    else:
+        st.error("Server: Offline")
+
+
+def _render_correlation_id(corr_slot: st.delta_generator.DeltaGenerator) -> None:
+    corr_id = st.session_state.get("last_correlation_id", "")
+    if corr_id:
+        corr_slot.caption(f"Trace ID: `{corr_id}`")
+
+
 def _select_thread(thread_id: str, mode: str) -> None:
     st.session_state["active_thread_id"] = thread_id
     st.session_state["active_view"] = mode
+
+
+def _open_new_view(view: str) -> None:
+    st.session_state["active_thread_id"] = ""
+    st.session_state["active_view"] = view
+
+
+def _set_active_view(view: str) -> None:
+    st.session_state["active_view"] = view
 
 
 def _delete_thread_action(thread_id: str) -> None:
@@ -124,15 +128,6 @@ def _delete_thread_action(thread_id: str) -> None:
             st.session_state["active_view"] = "chat"
 
 
-def _open_new_view(view: str) -> None:
-    st.session_state["active_thread_id"] = ""
-    st.session_state["active_view"] = view
-
-
-def _set_active_view(view: str) -> None:
-    st.session_state["active_view"] = view
-
-
 def _render_threads_list() -> None:
     active_view = str(st.session_state.get("active_view", "chat"))
     active_thread_id = st.session_state.get("active_thread_id", "")
@@ -143,7 +138,7 @@ def _render_threads_list() -> None:
             st.caption("No saved threads yet.")
             return
 
-        _render_thread_list_styles()
+        render_thread_list_styles()
         for item in threads:
             tid = str(item["thread_id"])
             mode = str(item["mode"])
@@ -229,6 +224,13 @@ def _render_sidebar() -> tuple[str, st.delta_generator.DeltaGenerator]:
         def _format_role(role_key: str) -> str:
             return ROLE_LABELS.get(role_key, role_key)
 
+        def _sync_role_switcher() -> None:
+            chosen = st.session_state.get("role_switcher")
+            if chosen in ROLE_LABELS:
+                st.session_state["active_role"] = chosen
+            else:
+                st.session_state["role_switcher"] = st.session_state.get("active_role", role_keys[0])
+
         selected_role = st.segmented_control(
             "Active role",
             options=role_keys,
@@ -238,9 +240,9 @@ def _render_sidebar() -> tuple[str, st.delta_generator.DeltaGenerator]:
             label_visibility="collapsed",
             width="stretch",
             key="role_switcher",
+            on_change=_sync_role_switcher,
         )
         if selected_role in ROLE_LABELS:
-            st.session_state["active_role"] = selected_role
             role = str(selected_role)
 
         _render_health_status()
@@ -259,7 +261,7 @@ def _render_ingest_expander(role: str) -> None:
             if res.get("ok"):
                 st.success(f"Indexed {res.get('indexed_chunks', 0)} chunks.")
             else:
-                st.error(f"{res.get('error_code', 'ERROR')}: {res.get('message', 'Ingest failed')}")
+                render_api_error(res, "Ingest failed")
 
 
 def main() -> None:

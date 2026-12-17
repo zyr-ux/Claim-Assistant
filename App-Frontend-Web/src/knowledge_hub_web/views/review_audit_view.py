@@ -9,6 +9,7 @@ from knowledge_hub_web.cache import (
     get_claim_options,
     invalidate_review_caches,
 )
+from knowledge_hub_web.helpers import record_correlation_id, render_api_error
 
 VALID_DECISIONS = ["approve", "override", "request_more_information"]
 
@@ -28,11 +29,10 @@ def _render_reviewer_queue(role: str) -> None:
         query_status = None
 
     response = cached_list_reviews(role=role, status=query_status)
-    if response.get("correlation_id"):
-        st.session_state["last_correlation_id"] = response["correlation_id"]
+    record_correlation_id(response)
 
     if not response.get("ok"):
-        st.error(f"{response.get('error_code', 'ERROR')}: {response.get('message', 'Failed to fetch reviews')}")
+        render_api_error(response, "Failed to fetch reviews")
         return
 
     reviews: list[dict[str, Any]] = response.get("reviews", [])
@@ -62,37 +62,48 @@ def _render_reviewer_queue(role: str) -> None:
             if role != "claims_reviewer":
                 st.warning("Switch the top Role Switcher to `Claims Reviewer` to submit a review decision.")
 
-            decision = st.radio(
-                "Decision",
-                options=VALID_DECISIONS,
-                horizontal=True,
-                key=f"decision_{review_id}",
-            )
-            reviewer_id = st.text_input("Reviewer ID", value="reviewer-01", key=f"rev_id_{review_id}")
-            reason = st.text_area(
-                "Reason (required for override)",
-                placeholder="Provide justification...",
-                key=f"reason_{review_id}",
-            )
-            if st.button("Submit Decision", key=f"submit_dec_{review_id}", type="primary"):
-                cleaned_reason: str | None = None
-                if reason.strip():
-                    cleaned_reason = reason.strip()
-                res = submit_review_decision(
-                    review_id=review_id,
-                    decision=decision,
-                    reviewer_id=reviewer_id.strip() or "reviewer-01",
-                    role=role,
-                    reason=cleaned_reason,
+            with st.form(key=f"decision_form_{review_id}"):
+                decision = st.segmented_control(
+                    "Decision",
+                    options=VALID_DECISIONS,
+                    default=VALID_DECISIONS[0],
+                    selection_mode="single",
+                    key=f"decision_{review_id}",
                 )
-                if res.get("correlation_id"):
-                    st.session_state["last_correlation_id"] = res["correlation_id"]
-                if res.get("ok"):
-                    invalidate_review_caches()
-                    st.success(f"Decision `{decision}` recorded for `{review_id}`.")
-                    st.rerun()
+                reviewer_id = st.text_input(
+                    "Reviewer ID",
+                    value="reviewer-01",
+                    required=True,
+                    key=f"rev_id_{review_id}",
+                )
+                reason = st.text_area(
+                    "Reason (required for override)",
+                    placeholder="Provide justification...",
+                    key=f"reason_{review_id}",
+                )
+                submitted = st.form_submit_button("Submit Decision", type="primary")
+
+            if submitted:
+                if not decision:
+                    st.warning("Please select a decision.")
                 else:
-                    st.error(f"{res.get('error_code', 'ERROR')}: {res.get('message', 'Decision failed')}")
+                    cleaned_reason: str | None = None
+                    if reason.strip():
+                        cleaned_reason = reason.strip()
+                    res = submit_review_decision(
+                        review_id=review_id,
+                        decision=decision,
+                        reviewer_id=reviewer_id.strip() or "reviewer-01",
+                        role=role,
+                        reason=cleaned_reason,
+                    )
+                    record_correlation_id(res)
+                    if res.get("ok"):
+                        invalidate_review_caches()
+                        st.success(f"Decision `{decision}` recorded for `{review_id}`.")
+                        st.rerun()
+                    else:
+                        render_api_error(res, "Decision failed")
 
 
 @st.fragment
@@ -102,13 +113,10 @@ def _render_audit_timeline(role: str) -> None:
 
     case_id = st.selectbox("Select Case / Claim ID", options=claim_options, index=0, key="audit_case_select")
     audit_response = cached_get_case_audit(case_id=case_id, role=role)
-    if audit_response.get("correlation_id"):
-        st.session_state["last_correlation_id"] = audit_response["correlation_id"]
+    record_correlation_id(audit_response)
 
     if not audit_response.get("ok"):
-        err_code = audit_response.get("error_code", "ERROR")
-        err_msg = audit_response.get("message", "Failed to load audit")
-        st.error(f"{err_code}: {err_msg}")
+        render_api_error(audit_response, "Failed to load audit")
         return
 
     events = audit_response.get("events", [])
