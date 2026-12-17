@@ -1,12 +1,15 @@
+from pathlib import Path
+
 import streamlit as st
 
 from knowledge_hub_web.api_client import check_health, ingest_documents
 from knowledge_hub_web.config import ROLE_LABELS
-from knowledge_hub_web.thread_store import create_thread, delete_thread, get_thread, list_threads
+from knowledge_hub_web.thread_store import delete_thread, get_thread, list_threads
 from knowledge_hub_web.views.assessment_view import render_assessment_view
 from knowledge_hub_web.views.chat_view import render_chat_view
 from knowledge_hub_web.views.review_audit_view import render_review_audit_view
 
+LOGO_PATH = Path(__file__).resolve().parents[2] / "assets" / "logo.svg"
 
 def _init_session_state() -> None:
     if "active_role" not in st.session_state:
@@ -19,8 +22,7 @@ def _init_session_state() -> None:
             st.session_state["active_thread_id"] = existing[0]["thread_id"]
             st.session_state["active_view"] = existing[0]["mode"]
         else:
-            created = create_thread(mode="chat", role=st.session_state["active_role"])
-            st.session_state["active_thread_id"] = created["thread_id"]
+            st.session_state["active_thread_id"] = ""
             st.session_state["active_view"] = "chat"
     if "last_correlation_id" not in st.session_state:
         st.session_state["last_correlation_id"] = ""
@@ -35,96 +37,106 @@ def _render_health_status(health_slot: st.delta_generator.DeltaGenerator) -> Non
     health = _cached_check_health()
     with health_slot.container():
         if health.get("ok") and health.get("status") == "ok":
-            st.success("API: Online (SQLite + ChromaDB)")
+            st.success("Server: Online (SQLite + ChromaDB)")
         elif health.get("ok"):
-            st.warning(f"API: {health.get('status', 'degraded')}")
+            st.warning(f"Server: {health.get('status', 'degraded')}")
         else:
-            st.error("API: Offline")
+            st.error("Server: Offline")
 
         corr_id = st.session_state.get("last_correlation_id", "")
         if corr_id:
             st.caption(f"Trace ID: `{corr_id}`")
 
 
-def _render_top_bar() -> tuple[str, st.delta_generator.DeltaGenerator]:
-    col_brand, col_role, col_health = st.columns([3, 2, 2])
-    with col_brand:
-        st.title("KnowledgeHub")
-        st.caption("Northstar Assurance — Motor Claims Decision Support (Synthetic Data Only)")
+def _render_thread_list_styles() -> None:
+    st.html(
+        """
+        <style>
+        [class*="st-key-thread_row_"] {
+            border-radius: 0.5rem;
+            padding: 0 0.25rem;
+            transition: background-color 0.15s ease;
+        }
+        [class*="st-key-thread_row_"]:hover {
+            background-color: rgba(255, 255, 255, 0.06);
+        }
+        [class*="st-key-thread_row_active_"] {
+            background-color: rgba(255, 255, 255, 0.08);
+        }
+        [class*="st-key-open_"] button,
+        [class*="st-key-open_"] button:hover,
+        [class*="st-key-open_"] button:focus,
+        [class*="st-key-open_"] button:active {
+            background: transparent;
+            border: none;
+            color: inherit;
+            justify-content: flex-start;
+            text-align: left;
+            padding-left: 0.625rem;
+            overflow: hidden;
+        }
+        [class*="st-key-open_"] button > div {
+            justify-content: flex-start;
+            text-align: left;
+            min-width: 0;
+            max-width: 100%;
+            overflow: hidden;
+        }
+        [class*="st-key-open_"] button p {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        [class*="st-key-del_"] {
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.15s ease;
+        }
+        [class*="st-key-thread_row_"]:hover [class*="st-key-del_"] {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        [class*="st-key-del_"] button,
+        [class*="st-key-del_"] button:hover,
+        [class*="st-key-del_"] button:focus,
+        [class*="st-key-del_"] button:active {
+            background: transparent;
+            border: none;
+            color: inherit;
+        }
+        </style>
+        """
+    )
 
-    with col_role:
-        role_keys = list(ROLE_LABELS.keys())
-        current_role = str(st.session_state.get("active_role", "claims_officer"))
-        current_index = 0
-        if current_role in role_keys:
-            current_index = role_keys.index(current_role)
 
-        def _format_role(role_key: str) -> str:
-            return ROLE_LABELS.get(role_key, role_key)
+def _render_threads_list(threads_slot: st.delta_generator.DeltaGenerator) -> None:
+    active_view = str(st.session_state.get("active_view", "chat"))
+    active_thread_id = st.session_state.get("active_thread_id", "")
+    threads = list_threads(limit=30)
 
-        selected_role = st.radio(
-            "Active Role",
-            options=role_keys,
-            index=current_index,
-            format_func=_format_role,
-            horizontal=True,
-            key="role_switcher",
-        )
-        st.session_state["active_role"] = selected_role
-
-    with col_health:
-        health_slot = st.empty()
-        health_slot.info("API: Checking...")
-
-    return str(st.session_state["active_role"]), health_slot
-
-
-def _render_sidebar(role: str) -> None:
-    with st.sidebar:
-        st.markdown("## Navigation")
-        btn_chat, btn_assess = st.columns(2)
-        if btn_chat.button("Chat", width="stretch", type="primary"):
-            new_chat = create_thread(mode="chat", role=role)
-            st.session_state["active_thread_id"] = new_chat["thread_id"]
-            st.session_state["active_view"] = "chat"
-            st.rerun()
-
-        if btn_assess.button("Assessment", width="stretch", type="primary"):
-            new_assess = create_thread(mode="assessment", role=role)
-            st.session_state["active_thread_id"] = new_assess["thread_id"]
-            st.session_state["active_view"] = "assessment"
-            st.rerun()
-
-        if st.button("Reviewer Queue & Audit", width="stretch"):
-            st.session_state["active_view"] = "review_audit"
-            st.rerun()
-
-        st.divider()
-        st.markdown("### Previous Threads")
-        threads = list_threads(limit=30)
-        active_thread_id = st.session_state.get("active_thread_id", "")
-
+    with threads_slot.container(gap=None):
         if not threads:
             st.caption("No saved threads yet.")
-        else:
-            for item in threads:
-                tid = str(item["thread_id"])
-                mode = str(item["mode"])
-                title = str(item["title"])
-                icon = "💬"
-                if mode == "assessment":
-                    icon = "📋"
+            return
 
-                label = f"{icon} {title}"
-                if tid == active_thread_id and st.session_state.get("active_view") != "review_audit":
-                    label = f"▶ {label}"
+        _render_thread_list_styles()
+        for item in threads:
+            tid = str(item["thread_id"])
+            mode = str(item["mode"])
+            title = str(item["title"])
 
-                col_open, col_del = st.columns([5, 1])
-                if col_open.button(label, key=f"open_{tid}", width="stretch"):
+            is_active = tid == active_thread_id and active_view != "review_audit"
+            row_key = f"thread_row_{tid}"
+            if is_active:
+                row_key = f"thread_row_active_{tid}"
+
+            with st.container(key=row_key):
+                col_open, col_del = st.columns([5, 1], vertical_alignment="center")
+                if col_open.button(title, key=f"open_{tid}", width="stretch", type="tertiary"):
                     st.session_state["active_thread_id"] = tid
                     st.session_state["active_view"] = mode
                     st.rerun()
-                if col_del.button("✕", key=f"del_{tid}", width="stretch"):
+                if col_del.button("", icon=":material/close:", key=f"del_{tid}", width="stretch", type="tertiary"):
                     delete_thread(tid)
                     if tid == active_thread_id:
                         remaining = list_threads(limit=1)
@@ -132,13 +144,70 @@ def _render_sidebar(role: str) -> None:
                             st.session_state["active_thread_id"] = remaining[0]["thread_id"]
                             st.session_state["active_view"] = remaining[0]["mode"]
                         else:
-                            created = create_thread(mode="chat", role=role)
-                            st.session_state["active_thread_id"] = created["thread_id"]
+                            st.session_state["active_thread_id"] = ""
                             st.session_state["active_view"] = "chat"
                     st.rerun()
 
+
+def _render_sidebar() -> tuple[str, st.delta_generator.DeltaGenerator, st.delta_generator.DeltaGenerator]:
+    active_view = str(st.session_state.get("active_view", "chat"))
+    role = str(st.session_state.get("active_role", "claims_officer"))
+    with st.sidebar:
+        btn_chat, btn_assess = st.columns(2)
+        chat_type = "secondary"
+        if active_view == "chat":
+            chat_type = "primary"
+        assess_type = "secondary"
+        if active_view == "assessment":
+            assess_type = "primary"
+        audit_type = "secondary"
+        if active_view == "review_audit":
+            audit_type = "primary"
+
+        if btn_chat.button("Chat", icon=":material/chat:", width="stretch", type=chat_type):
+            st.session_state["active_thread_id"] = ""
+            st.session_state["active_view"] = "chat"
+            st.rerun()
+
+        if btn_assess.button("Assessment", icon=":material/assignment:", width="stretch", type=assess_type):
+            st.session_state["active_thread_id"] = ""
+            st.session_state["active_view"] = "assessment"
+            st.rerun()
+
+        if st.button("Reviewer queue & audit", icon=":material/fact_check:", width="stretch", type=audit_type):
+            st.session_state["active_view"] = "review_audit"
+            st.rerun()
+
+        threads_slot = st.empty()
+
         st.divider()
         _render_ingest_expander(role=role)
+
+        role_keys = list(ROLE_LABELS.keys())
+        if role not in role_keys:
+            role = role_keys[0]
+
+        def _format_role(role_key: str) -> str:
+            return ROLE_LABELS.get(role_key, role_key)
+
+        selected_role = st.segmented_control(
+            "Active role",
+            options=role_keys,
+            default=role,
+            format_func=_format_role,
+            selection_mode="single",
+            label_visibility="collapsed",
+            width="stretch",
+            key="role_switcher",
+        )
+        if selected_role in ROLE_LABELS:
+            st.session_state["active_role"] = selected_role
+            role = str(selected_role)
+
+        health_slot = st.empty()
+        health_slot.info("Server: Checking...")
+
+    return role, threads_slot, health_slot
 
 
 @st.fragment
@@ -156,26 +225,37 @@ def _render_ingest_expander(role: str) -> None:
 
 def main() -> None:
     st.set_page_config(page_title="KnowledgeHub — Northstar Assurance", layout="wide")
+    st.logo(str(LOGO_PATH), size="large")
     _init_session_state()
-    role, health_slot = _render_top_bar()
-    _render_sidebar(role=role)
+    role, threads_slot, health_slot = _render_sidebar()
 
-    st.divider()
     active_view = st.session_state.get("active_view", "chat")
     if active_view == "review_audit":
         render_review_audit_view(role=role)
     else:
         active_thread_id = str(st.session_state.get("active_thread_id", ""))
-        thread = get_thread(active_thread_id)
+        thread = None
+        if active_thread_id:
+            thread = get_thread(active_thread_id)
         if thread is None:
-            thread = create_thread(mode=active_view, role=role)
-            st.session_state["active_thread_id"] = thread["thread_id"]
+            st.session_state["active_thread_id"] = ""
+            default_title = "New Policy Chat"
+            if active_view == "assessment":
+                default_title = "New Claim Assessment"
+            thread = {
+                "thread_id": "",
+                "mode": active_view,
+                "title": default_title,
+                "role": role,
+                "claim_id": None,
+            }
 
         if active_view == "assessment":
             render_assessment_view(thread=thread, role=role)
         else:
             render_chat_view(thread=thread, role=role)
 
+    _render_threads_list(threads_slot)
     _render_health_status(health_slot)
 
 

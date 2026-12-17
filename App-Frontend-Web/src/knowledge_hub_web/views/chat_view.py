@@ -4,7 +4,12 @@ import streamlit as st
 
 from knowledge_hub_web.api_client import query_knowledge
 from knowledge_hub_web.config import ROLE_ACCESS_LEVELS, SOURCE_TYPES
-from knowledge_hub_web.thread_store import append_thread_message, get_thread_messages, update_thread_meta
+from knowledge_hub_web.thread_store import (
+    append_thread_message,
+    create_thread,
+    get_thread_messages,
+    update_thread_meta,
+)
 
 
 def _render_citations(citations: list[dict[str, Any]]) -> None:
@@ -34,11 +39,13 @@ def _render_citations(citations: list[dict[str, Any]]) -> None:
 
 
 def render_chat_view(thread: dict[str, Any], role: str) -> None:
-    thread_id = str(thread["thread_id"])
+    thread_id = str(thread.get("thread_id", ""))
+    widget_key = thread_id or "draft_chat"
+    display_thread_id = thread_id or "New (unsaved)"
     st.subheader("Knowledge Base Q&A")
 
     allowed_levels = ROLE_ACCESS_LEVELS.get(role, [])
-    st.caption(f"Thread: `{thread_id}` | Active Role Access Levels: `{', '.join(allowed_levels)}`")
+    st.caption(f"Thread: `{display_thread_id}` | Active Role Access Levels: `{', '.join(allowed_levels)}`")
 
     col_sources, col_topk = st.columns([3, 1])
     with col_sources:
@@ -46,12 +53,14 @@ def render_chat_view(thread: dict[str, Any], role: str) -> None:
             "Filter by Source Type",
             options=SOURCE_TYPES,
             default=SOURCE_TYPES,
-            key=f"sources_{thread_id}",
+            key=f"sources_{widget_key}",
         )
     with col_topk:
-        top_k = st.slider("Top K", min_value=1, max_value=20, value=5, key=f"topk_{thread_id}")
+        top_k = st.slider("Top K", min_value=1, max_value=20, value=5, key=f"topk_{widget_key}")
 
-    messages = get_thread_messages(thread_id)
+    messages: list[dict[str, Any]] = []
+    if thread_id:
+        messages = get_thread_messages(thread_id)
     for msg in messages:
         sender = str(msg["sender"])
         content = str(msg["content"])
@@ -73,12 +82,18 @@ def render_chat_view(thread: dict[str, Any], role: str) -> None:
     with st.chat_message("user"):
         st.markdown(prompt)
 
-    append_thread_message(thread_id=thread_id, sender="user", content=prompt)
-    if str(thread.get("title", "")) == "New Policy Chat":
-        short_title = prompt.strip()[:42]
-        if len(prompt.strip()) > 42:
-            short_title = short_title + "..."
+    short_title = prompt.strip()[:42]
+    if len(prompt.strip()) > 42:
+        short_title = short_title + "..."
+
+    if not thread_id:
+        created = create_thread(mode="chat", role=role, title=short_title)
+        thread_id = str(created["thread_id"])
+        st.session_state["active_thread_id"] = thread_id
+    elif str(thread.get("title", "")) == "New Policy Chat":
         update_thread_meta(thread_id=thread_id, title=short_title)
+
+    append_thread_message(thread_id=thread_id, sender="user", content=prompt)
 
     with st.chat_message("assistant"):
         with st.spinner("Searching KnowledgeHub..."):

@@ -9,7 +9,12 @@ from knowledge_hub_web.api_client import (
     stream_preliminary_assessment,
     submit_claim_for_review,
 )
-from knowledge_hub_web.thread_store import append_thread_message, get_thread_messages, update_thread_meta
+from knowledge_hub_web.thread_store import (
+    append_thread_message,
+    create_thread,
+    get_thread_messages,
+    update_thread_meta,
+)
 
 STREAM_STEPS = [
     ("claim_loaded", "Load Claim"),
@@ -102,9 +107,11 @@ def _cached_list_claims(role: str) -> dict[str, Any]:
 
 
 def render_assessment_view(thread: dict[str, Any], role: str) -> None:
-    thread_id = str(thread["thread_id"])
+    thread_id = str(thread.get("thread_id", ""))
+    widget_key = thread_id or "draft_assess"
+    display_thread_id = thread_id or "New (unsaved)"
     st.subheader("Claim Lookup & Preliminary Assessment")
-    st.caption(f"Assessment Thread: `{thread_id}`")
+    st.caption(f"Assessment Thread: `{display_thread_id}`")
 
     claims_response = _cached_list_claims(role=role)
     claim_options: list[str] = ["CLM-1004", "CLM-1001", "CLM-1007"]
@@ -128,20 +135,20 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
             "Select Claim ID",
             options=claim_options,
             index=default_index,
-            key=f"claim_select_{thread_id}",
+            key=f"claim_select_{widget_key}",
         )
     with col_presets:
         st.caption("Quick Demo Presets:")
         p1, p2, p3 = st.columns(3)
-        if p1.button("CLM-1004 (Hero)", key=f"preset_1004_{thread_id}"):
+        if p1.button("CLM-1004 (Hero)", key=f"preset_1004_{widget_key}"):
             selected_claim = "CLM-1004"
-            st.session_state[f"claim_select_{thread_id}"] = "CLM-1004"
-        if p2.button("CLM-1001 (HITL)", key=f"preset_1001_{thread_id}"):
+            st.session_state[f"claim_select_{widget_key}"] = "CLM-1004"
+        if p2.button("CLM-1001 (HITL)", key=f"preset_1001_{widget_key}"):
             selected_claim = "CLM-1001"
-            st.session_state[f"claim_select_{thread_id}"] = "CLM-1001"
-        if p3.button("CLM-1007 (Cancelled)", key=f"preset_1007_{thread_id}"):
+            st.session_state[f"claim_select_{widget_key}"] = "CLM-1001"
+        if p3.button("CLM-1007 (Cancelled)", key=f"preset_1007_{widget_key}"):
             selected_claim = "CLM-1007"
-            st.session_state[f"claim_select_{thread_id}"] = "CLM-1007"
+            st.session_state[f"claim_select_{widget_key}"] = "CLM-1007"
 
     claim_detail = get_claim(claim_id=selected_claim, role=role)
     if claim_detail.get("ok"):
@@ -155,12 +162,22 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
     elif claim_detail.get("error_code"):
         st.error(f"{claim_detail['error_code']}: {claim_detail.get('message', 'Failed to load claim')}")
 
-    if st.button("Run Preliminary Assessment (Streaming)", type="primary", key=f"run_assess_{thread_id}"):
-        update_thread_meta(
-            thread_id=thread_id,
-            title=f"{selected_claim} — Assessment",
-            claim_id=selected_claim,
-        )
+    if st.button("Run Preliminary Assessment (Streaming)", type="primary", key=f"run_assess_{widget_key}"):
+        if not thread_id:
+            created = create_thread(
+                mode="assessment",
+                role=role,
+                title=f"{selected_claim} — Assessment",
+                claim_id=selected_claim,
+            )
+            thread_id = str(created["thread_id"])
+            st.session_state["active_thread_id"] = thread_id
+        else:
+            update_thread_meta(
+                thread_id=thread_id,
+                title=f"{selected_claim} — Assessment",
+                claim_id=selected_claim,
+            )
         progress_box = st.status(f"Running LangGraph assessment for {selected_claim}...", expanded=True)
         seen_events: list[str] = []
         collected_events: list[dict[str, Any]] = []
@@ -200,7 +217,9 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
             )
             st.rerun()
 
-    saved_messages = get_thread_messages(thread_id)
+    saved_messages: list[dict[str, Any]] = []
+    if thread_id:
+        saved_messages = get_thread_messages(thread_id)
     latest_assessment: dict[str, Any] | None = None
     for msg in saved_messages:
         if msg.get("sender") == "assessment":
