@@ -1,11 +1,11 @@
-# KnowledgeHub Web UI (`App-Frontend-Web`)
+# KnowledgeHub Web UI
 
 Streamlit frontend for **KnowledgeHub** (Northstar Assurance). For component layout and state/API details, see [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ## Prerequisites
 
 - Python `3.12+` and [`uv`](https://docs.astral.sh/uv/) (managed from the [root project](../pyproject.toml))
-- The FastAPI backend running on `http://127.0.0.1:8123` (override via `KNOWLEDGEHUB_API_URL` in the root `.env`)
+- The FastAPI backend running on `http://127.0.0.1:8123` (override via `API_URL` in the root `.env`)
 
 ## Quick Start (from repo root)
 
@@ -19,14 +19,14 @@ uv run streamlit run App-Frontend-Web/src/knowledge_hub_web/app.py --server.port
 
 Open `http://127.0.0.1:8124` in your browser.
 
-Or run both services together via Docker Compose from the repo root (`docker compose up --build`), where `frontend` connects to `http://backend:8123` automatically.
+Or run both services together via Docker Compose from the repo root (`docker compose up -d --build`), where both containers load the root `.env` (set `API_URL=http://backend:8123` for container-to-container routing).
 
 ## Using the UI
 
-- **Role Switcher (Top Bar)**: Toggle between **Claims Officer** and **Claims Reviewer** without signing in; check live backend `SQLite`/`ChromaDB` health or trigger document ingestion.
-- **Chat**: Ask policy/SOP questions with source-type filters and expandable citations.
-- **Claim Assessment**: Pick a seeded claim (e.g. `CLM-1004`) to stream live assessment progress and submit for human review.
-- **Reviewer Queue & Audit**: Approve, override (with reason), or request more info on pending reviews, and inspect case audit timelines.
+- **Sidebar Controls**: Switch between **Chat**, **Assessment**, and **Review and Audit**; manage saved threads; trigger **Corpus Ingestion**; toggle between **Claims Officer** and **Claims Reviewer**; and check live backend server status.
+- **Chat**: Ask policy/SOP questions with source-type filters and expandable citations (non-blocking background execution).
+- **Assessment** *(Claims Officer)*: Pick a seeded claim (e.g. `CLM-1004`) to stream live assessment progress, inspect coverage/estimate cards, and submit for human review.
+- **Review and Audit** *(Claims Reviewer)*: Approve, override (with reason), or request more info on pending reviews, inspect case audit timelines, and view the evaluation scorecard.
 
 ## Development & Tests (from repo root)
 
