@@ -32,8 +32,8 @@ services:
     container_name: knowledgehub_frontend_web
     ports:
       - "8124:8124"
-    environment:
-      - KNOWLEDGEHUB_API_URL=http://backend:8123
+    env_file:
+      - .env
     volumes:
       - ./App-Frontend-Web/storage:/app/App-Frontend-Web/storage
     command:
