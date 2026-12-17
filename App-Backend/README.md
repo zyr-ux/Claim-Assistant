@@ -1,4 +1,4 @@
-# KnowledgeHub Backend (`App-Backend`)
+# KnowledgeHub Backend
 
 FastAPI API and agentic RAG backend for **KnowledgeHub** (Northstar Assurance). For module design and internals, see [ARCHITECTURE.md](./ARCHITECTURE.md).
 

@@ -36,12 +36,14 @@ KnowledgeHub is an internal **Motor Claims Resolution Assistant** for **Northsta
 | [`data/evaluation/`](./data/evaluation/) | Benchmarks & evaluation scenarios | [`rag_golden_questions.json`](./data/evaluation/rag_golden_questions.json), [`tool_test_cases.json`](./data/evaluation/tool_test_cases.json), [`claim_workflow_scenarios.json`](./data/evaluation/claim_workflow_scenarios.json) |
 | `data/chroma/` | Runtime vector store (gitignored) | ChromaDB persistent files for collection `knowledgehub_claims` |
 
-### Persistence Layer
-- **ChromaDB (`App-Backend/data/chroma/`, collection `knowledgehub_claims`)**: Stores chunk embeddings (Gemini embeddings), chunk text, and required metadata (`document_id`, `source_type`, `title`, `effective_date`, `version`, `department`, `access_level`, `page`/`section`). Populated via [`scripts/ingest_all.py`](./scripts/ingest_all.py) (supports `--if-empty`) or `POST /documents/ingest`.
+### Persistence Layer & Runtime Defaults
+- **Model & Config Defaults ([`settings.py`](./src/knowledge_hub/config/settings.py))**: Loads root `.env` (`GEMINI_API_KEY`, `GEMINI_CHAT_MODEL` defaulting to `gemini-3.5-flash-lite`, `GEMINI_EMBEDDING_MODEL` defaulting to `models/gemini-embedding-001`).
+- **ChromaDB (`App-Backend/data/chroma/`, collection `knowledgehub_claims`)**: Stores chunk embeddings, chunk text, and required metadata (`document_id`, `source_type`, `title`, `effective_date`, `version`, `department`, `access_level`, `page`/`section`). Populated via [`scripts/ingest_all.py`](./scripts/ingest_all.py) (supports `--if-empty`) or `POST /documents/ingest`, using `chroma_write_lock` and `reset_chroma_client` in [`database.py`](./src/knowledge_hub/config/database.py) to prevent concurrent write corruption.
 - **SQLite (`App-Backend/storage/knowledgehub.db`, gitignored)**:
   - `review_requests` (managed by [`review_repository.py`](./src/knowledge_hub/repositories/review_repository.py), auto-created on first access).
   - `audit_events` (managed by [`audit_repository.py`](./src/knowledge_hub/repositories/audit_repository.py), auto-created on first access).
 - **Seed Data ([`claims_repository.py`](./src/knowledge_hub/repositories/claims_repository.py), [`policies_repository.py`](./src/knowledge_hub/repositories/policies_repository.py))**: Reads synthetic claims and policies directly from [`data/seed_data/`](./data/seed_data/).
+- **Container Startup ([`compose.yaml`](../compose.yaml))**: Loads root `.env`, mounts `App-Backend/storage` and `App-Backend/data/chroma`, runs `ingest_all.py --if-empty` on boot, and starts `uvicorn` on port `8123` with a `/health` check.
 
 ---
 
@@ -71,8 +73,8 @@ flowchart LR
 - **Orchestrator ([`orchestrator_graph.py`](./src/knowledge_hub/agents/orchestrator_agent/orchestrator_graph.py))**: Routes incoming requests between knowledge Q&A ([`qa_graph.py`](./src/knowledge_hub/agents/qa_agent/qa_graph.py)) and claim assessment ([`assessment_graph.py`](./src/knowledge_hub/agents/assessment_agent/assessment_graph.py)).
 - **QA Agent ([`qa_graph.py`](./src/knowledge_hub/agents/qa_agent/qa_graph.py))**: Executes hybrid RAG retrieval and grounded answer generation with citations.
 - **Assessment Agent ([`assessment_agent/`](./src/knowledge_hub/agents/assessment_agent/))**:
-  - Uses `ClaimAssessmentState` ([`state.py`](./src/knowledge_hub/agents/assessment_agent/state.py), including state-builder helpers), assessment nodes ([`nodes.py`](./src/knowledge_hub/agents/assessment_agent/nodes.py)), conditional routing ([`routing.py`](./src/knowledge_hub/agents/assessment_agent/routing.py)) with `max_steps` termination, and HITL review handoff ([`review_flow.py`](./src/knowledge_hub/agents/assessment_agent/review_flow.py)).
-  - Uses LangGraph's `MemorySaver` checkpointer keyed by `thread_id` for in-session conversation/workflow memory.
+  - **Graph Flow**: `load_claim_node` → `route_after_load` → `check_policy_node` → `retrieve_evidence_node` → `calculate_estimate_node` → `prepare_assessment_node` → `route_after_assessment` → `human_review_node` ([`nodes.py`](./src/knowledge_hub/agents/assessment_agent/nodes.py), [`routing.py`](./src/knowledge_hub/agents/assessment_agent/routing.py)), bounded by `max_steps` in `ClaimAssessmentState` ([`state.py`](./src/knowledge_hub/agents/assessment_agent/state.py)) with `MemorySaver` keyed by `thread_id`.
+  - **Specialist Stages ([`assessment_graph.py`](./src/knowledge_hub/agents/assessment_agent/assessment_graph.py))**: `analyze_policy_findings` and `analyze_evidence_findings` synthesize grounded specialist notes from retrieved chunks, and `coordinate_assessment` sets the recommendation (`ready_for_human_review`, `needs_information`, or `needs_review`) before HITL handoff ([`review_flow.py`](./src/knowledge_hub/agents/assessment_agent/review_flow.py)).
 - **Deterministic Tools ([`tools/`](./src/knowledge_hub/tools/))**: Pydantic-typed tools (`get_claim_details`, `lookup_policy_coverage`, `calculate_repair_estimate`, knowledge search) with Gemini function-calling integration ([`tool_nodes.py`](./src/knowledge_hub/tools/tool_nodes.py)).
 - **ADK Benchmark ([`adk_benchmark.py`](./src/knowledge_hub/agents/adk_benchmark.py))**: Focused `google-adk` benchmark alongside the primary LangGraph workflows.
 
