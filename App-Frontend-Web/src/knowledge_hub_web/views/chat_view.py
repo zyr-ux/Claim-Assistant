@@ -134,12 +134,12 @@ def render_chat_view(thread: dict[str, Any], role: str) -> None:
         _, center_col, _ = st.columns([1, 2.5, 1])
         with center_col:
             st.markdown(
-                "<h2 style='text-align: center; margin-bottom: 1rem;'>Chat about policies</h2>",
+                "<h2 style='text-align: center; margin-bottom: 1rem;'>Chat about policies and claims</h2>",
                 unsafe_allow_html=True,
             )
             prompt = st.chat_input(placeholder_text)
     else:
-        st.subheader("Chat about policies")
+        st.subheader("Chat about policies and claims")
         for msg in messages:
             sender = str(msg["sender"])
             content = str(msg["content"])

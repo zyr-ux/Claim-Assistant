@@ -138,6 +138,20 @@ def test_assessment_view_renders_saved_assessment_results(tmp_path: Path, monkey
             return_value={"ok": True, "claims": [{"claim_id": "CLM-1004"}]},
         ),
         patch(
+            "knowledge_hub_web.cache.list_reviews",
+            return_value={
+                "ok": True,
+                "reviews": [
+                    {
+                        "review_id": "REV-1004",
+                        "claim_id": "CLM-1004",
+                        "thread_id": thread_id,
+                        "status": "pending",
+                    }
+                ],
+            },
+        ),
+        patch(
             "knowledge_hub_web.cache.get_claim",
             return_value={
                 "ok": True,
@@ -153,4 +167,203 @@ def test_assessment_view_renders_saved_assessment_results(tmp_path: Path, monkey
         at.sidebar.button(key=f"open_{thread_id}").click().run()
         assert not at.exception
         assert at.session_state["active_view"] == "assessment"
-        assert at.text_input(key=f"idem_{thread_id}").value == f"idem-CLM-1004-{thread_id}"
+        assert at.subheader[0].value == "CLM-1004 — Assessment"
+        assert len(at.selectbox) == 0
+        assert len(at.main.text_input) == 0
+        found_submitted = False
+        for md in at.markdown:
+            assert "Ready for human review" not in md.value
+            if "Submitted for human review (Pending)" in md.value:
+                found_submitted = True
+        assert found_submitted
+        assert len(at.info) == 0
+        for cap in at.caption:
+            assert not cap.value.startswith("Rules:")
+            assert not cap.value.startswith("Present:")
+        found_rec = False
+        for md in at.markdown:
+            if "Approve" in md.value:
+                found_rec = True
+                break
+        assert found_rec
+
+
+def test_reviewer_queue_restricted_to_claims_reviewer(tmp_path: Path, monkeypatch: Any) -> None:
+    db_path = tmp_path / "ui_threads.db"
+    monkeypatch.setattr("knowledge_hub_web.thread_store.UI_DB_PATH", db_path)
+
+    sample_reviews = {
+        "ok": True,
+        "reviews": [
+            {
+                "review_id": "REV-1001",
+                "claim_id": "CLM-1002",
+                "status": "pending",
+                "ai_recommendation": "needs_review",
+                "summary": "Needs human review.",
+                "thread_id": "assess-1",
+                "created_at": "2026-12-18T00:00:00Z",
+            }
+        ],
+    }
+
+    with (
+        patch("knowledge_hub_web.cache.check_health", return_value={"ok": True, "status": "ok"}),
+        patch("knowledge_hub_web.cache.list_reviews", return_value=sample_reviews),
+        patch("knowledge_hub_web.cache.list_claims", return_value={"ok": True, "claims": [{"claim_id": "CLM-1002"}]}),
+        patch("knowledge_hub_web.cache.get_case_audit", return_value={"ok": True, "events": []}),
+    ):
+        at = AppTest.from_file(APP_PATH, default_timeout=10).run()
+        at.sidebar.button[2].click().run()
+        assert not at.exception
+        assert at.session_state["active_view"] == "review_audit"
+        assert at.session_state["active_role"] == "claims_officer"
+        assert len(at.warning) == 1
+        assert "Claims Reviewer" in at.warning[0].value
+        assert len(at.main.segmented_control) == 0
+        assert len(at.text_area) == 0
+
+        at.sidebar.segmented_control(key="role_switcher").set_value("claims_reviewer").run()
+        assert not at.exception
+        assert at.session_state["active_role"] == "claims_reviewer"
+        assert len(at.main.segmented_control(key="review_audit_tab_switcher").options) == 3
+        assert len(at.text_area) == 1
+        for cap in at.caption:
+            assert "Thread:" not in cap.value
+
+        at.main.segmented_control(key="review_audit_tab_switcher").set_value(None).run()
+        assert not at.exception
+        assert at.session_state["review_audit_tab"] == "queue"
+
+        at.main.segmented_control(key="review_audit_tab_switcher").set_value("audit").run()
+        assert not at.exception
+        assert at.session_state["review_audit_tab"] == "audit"
+        assert len(at.selectbox) == 1
+
+        at.main.segmented_control(key="review_audit_tab_switcher").set_value("eval").run()
+        assert not at.exception
+        assert at.session_state["review_audit_tab"] == "eval"
+        assert len(at.metric) == 4
+
+
+def test_assessment_view_restricted_to_claims_officer(tmp_path: Path, monkeypatch: Any) -> None:
+    db_path = tmp_path / "ui_threads.db"
+    monkeypatch.setattr("knowledge_hub_web.thread_store.UI_DB_PATH", db_path)
+
+    with (
+        patch("knowledge_hub_web.cache.check_health", return_value={"ok": True, "status": "ok"}),
+        patch("knowledge_hub_web.cache.list_claims", return_value={"ok": True, "claims": [{"claim_id": "CLM-1004"}]}),
+        patch(
+            "knowledge_hub_web.cache.get_claim",
+            return_value={
+                "ok": True,
+                "policy_number": "POL-001",
+                "damage_type": "front_bumper",
+                "severity": "moderate",
+                "claim_status": "open",
+                "reported_description": "Front bumper damaged.",
+            },
+        ),
+    ):
+        at = AppTest.from_file(APP_PATH, default_timeout=10).run()
+        at.sidebar.button[1].click().run()
+        at.sidebar.segmented_control(key="role_switcher").set_value("claims_reviewer").run()
+        assert not at.exception
+        assert at.session_state["active_view"] == "assessment"
+        assert at.session_state["active_role"] == "claims_reviewer"
+        assert len(at.warning) == 1
+        assert "Claims Officer" in at.warning[0].value
+        assert len(at.selectbox) == 0
+
+        at.sidebar.segmented_control(key="role_switcher").set_value("claims_officer").run()
+        assert not at.exception
+        assert at.session_state["active_role"] == "claims_officer"
+        assert len(at.selectbox) == 1
+
+
+def test_assessment_view_renders_completed_human_review_decision(tmp_path: Path, monkeypatch: Any) -> None:
+    cache.invalidate_review_caches()
+    db_path = tmp_path / "ui_threads.db"
+    monkeypatch.setattr("knowledge_hub_web.thread_store.UI_DB_PATH", db_path)
+    created = create_thread(
+        mode="assessment",
+        role="claims_officer",
+        title="CLM-1002 — Assessment",
+        claim_id="CLM-1002",
+        db_path=db_path,
+    )
+    thread_id = str(created["thread_id"])
+    append_thread_message(
+        thread_id=thread_id,
+        sender="assessment",
+        content="Preliminary assessment for CLM-1002: needs_review",
+        payload={
+            "claim_id": "CLM-1002",
+            "events": ["claim_loaded", "policy_checked", "evidence_retrieved", "estimate_calculated"],
+            "state": {
+                "recommendation": "needs_review",
+                "summary": "Needs human review.",
+                "policy_check": {"coverage_result": "not_covered", "rule_ids": []},
+                "policy_findings": {"finding": "Not covered."},
+                "evidence_findings": {"evidence_present": [], "evidence_missing": [], "finding": "Complete."},
+                "estimate": {"ok": True, "currency": "INR", "total": 29500},
+                "citations": [],
+            },
+        },
+        db_path=db_path,
+    )
+
+    with (
+        patch("knowledge_hub_web.cache.check_health", return_value={"ok": True, "status": "ok"}),
+        patch("knowledge_hub_web.cache.list_claims", return_value={"ok": True, "claims": [{"claim_id": "CLM-1002"}]}),
+        patch(
+            "knowledge_hub_web.cache.list_reviews",
+            return_value={
+                "ok": True,
+                "reviews": [
+                    {
+                        "review_id": "REV-A1D159A6",
+                        "claim_id": "CLM-1002",
+                        "thread_id": thread_id,
+                        "status": "completed",
+                        "decision": "approve",
+                        "reviewer_id": "sid",
+                        "reason": None,
+                    }
+                ],
+            },
+        ),
+        patch(
+            "knowledge_hub_web.cache.get_claim",
+            return_value={
+                "ok": True,
+                "policy_number": "POLICY-5002",
+                "damage_type": "front_bumper",
+                "severity": "moderate",
+                "claim_status": "under_review",
+                "reported_description": "Front bumper damaged.",
+            },
+        ),
+    ):
+        at = AppTest.from_file(APP_PATH, default_timeout=10).run()
+        at.sidebar.button(key=f"open_{thread_id}").click().run()
+        assert not at.exception
+        found_decision_heading = False
+        found_approve = False
+        found_approved_status = False
+        for md in at.markdown:
+            if "Human review decision" in md.value:
+                found_decision_heading = True
+            if "Approve" in md.value:
+                found_approve = True
+            if "Approved" in md.value:
+                found_approved_status = True
+            assert "Reason:" not in md.value
+        assert found_decision_heading
+        assert found_approve
+        assert found_approved_status
+        found_reviewer = False
+        for cap in at.caption:
+            if "Reviewer: **sid**" in cap.value:
+                found_reviewer = True
+        assert found_reviewer

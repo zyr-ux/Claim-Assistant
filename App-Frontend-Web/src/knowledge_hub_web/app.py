@@ -52,6 +52,7 @@ def render_thread_list_styles() -> None:
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
+            font-size: 0.95rem;
         }
         [class*="st-key-del_"] {
             opacity: 0;
@@ -122,9 +123,41 @@ def _delete_thread_action(thread_id: str) -> None:
             st.session_state["active_view"] = "chat"
 
 
+def _render_thread_rows(items: list[dict[str, object]], active_thread_id: str, active_view: str) -> None:
+    for item in items:
+        tid = str(item["thread_id"])
+        mode = str(item["mode"])
+        title = str(item["title"])
+
+        is_active = tid == active_thread_id and active_view != "review_audit"
+        row_key = f"thread_row_{tid}"
+        if is_active:
+            row_key = f"thread_row_active_{tid}"
+
+        with st.container(key=row_key):
+            col_open, col_del = st.columns([5, 1], vertical_alignment="center")
+            col_open.button(
+                title,
+                key=f"open_{tid}",
+                width="stretch",
+                type="tertiary",
+                on_click=_select_thread,
+                args=(tid, mode),
+            )
+            col_del.button(
+                "",
+                icon=":material/close:",
+                key=f"del_{tid}",
+                width="stretch",
+                type="tertiary",
+                on_click=_delete_thread_action,
+                args=(tid,),
+            )
+
+
 def _render_threads_list() -> None:
     active_view = str(st.session_state.get("active_view", "chat"))
-    active_thread_id = st.session_state.get("active_thread_id", "")
+    active_thread_id = str(st.session_state.get("active_thread_id", ""))
     threads = list_threads(limit=30)
 
     with st.container(gap=None):
@@ -132,36 +165,28 @@ def _render_threads_list() -> None:
             st.caption("No saved threads yet.")
             return
 
-        render_thread_list_styles()
+        assessment_threads: list[dict[str, object]] = []
+        chat_threads: list[dict[str, object]] = []
         for item in threads:
-            tid = str(item["thread_id"])
-            mode = str(item["mode"])
-            title = str(item["title"])
+            if str(item.get("mode", "")) == "assessment":
+                assessment_threads.append(item)
+            else:
+                chat_threads.append(item)
 
-            is_active = tid == active_thread_id and active_view != "review_audit"
-            row_key = f"thread_row_{tid}"
-            if is_active:
-                row_key = f"thread_row_active_{tid}"
-
-            with st.container(key=row_key):
-                col_open, col_del = st.columns([5, 1], vertical_alignment="center")
-                col_open.button(
-                    title,
-                    key=f"open_{tid}",
-                    width="stretch",
-                    type="tertiary",
-                    on_click=_select_thread,
-                    args=(tid, mode),
-                )
-                col_del.button(
-                    "",
-                    icon=":material/close:",
-                    key=f"del_{tid}",
-                    width="stretch",
-                    type="tertiary",
-                    on_click=_delete_thread_action,
-                    args=(tid,),
-                )
+        render_thread_list_styles()
+        st.html(
+            '<div style="font-size: 0.95rem; font-weight: 600; padding: 0.5rem 0.875rem 0.3rem 0.875rem;">Recents</div>'
+        )
+        if chat_threads:
+            _render_thread_rows(chat_threads, active_thread_id, active_view)
+        if chat_threads and assessment_threads:
+            st.html(
+                '<div style="height: 3px; margin: 0.65rem 0.25rem; '
+                'background-image: radial-gradient(circle, rgba(160, 160, 160, 0.55) 1.5px, transparent 1.5px); '
+                'background-size: 10px 3px; background-repeat: repeat-x;"></div>'
+            )
+        if assessment_threads:
+            _render_thread_rows(assessment_threads, active_thread_id, active_view)
 
 
 def _render_sidebar() -> tuple[str, st.delta_generator.DeltaGenerator]:
@@ -198,7 +223,7 @@ def _render_sidebar() -> tuple[str, st.delta_generator.DeltaGenerator]:
         )
 
         st.button(
-            "Reviewer queue & audit",
+            "Review and Audit",
             icon=":material/fact_check:",
             width="stretch",
             type=audit_type,
@@ -208,7 +233,7 @@ def _render_sidebar() -> tuple[str, st.delta_generator.DeltaGenerator]:
 
         _render_threads_list()
 
-        st.divider()
+        st.html('<hr style="border: none; border-top: 1px solid rgba(128, 128, 128, 0.25); margin: 0.35rem 0;" />')
         _render_ingest_expander(role=role)
 
         role_keys = list(ROLE_LABELS.keys())
