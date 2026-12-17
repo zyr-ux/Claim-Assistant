@@ -1,5 +1,5 @@
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 import streamlit as st
 
@@ -17,13 +17,42 @@ from knowledge_hub_web.thread_store import (
 )
 
 STREAM_STEPS = [
-    ("claim_loaded", "Load Claim"),
-    ("policy_checked", "Check Policy Coverage"),
-    ("evidence_retrieved", "Retrieve SOP Evidence"),
-    ("estimate_calculated", "Calculate Repair Estimate"),
-    ("specialists_completed", "Coordinate Specialist Assessment"),
-    ("review_required", "Ready for Human Review"),
+    ("claim_loaded", "Load claim"),
+    ("policy_checked", "Check policy coverage"),
+    ("evidence_retrieved", "Retrieve SOP evidence"),
+    ("estimate_calculated", "Calculate repair estimate"),
+    ("specialists_completed", "Coordinate specialist assessment"),
+    ("review_required", "Ready for human review"),
 ]
+
+_STEP_LABELS = dict(STREAM_STEPS)
+
+
+def _format_label(value: Any) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return "Unknown"
+    return text.replace("_", " ").capitalize()
+
+
+BadgeColor = Literal["red", "orange", "yellow", "blue", "green", "violet", "gray", "grey", "primary"]
+
+
+def _status_badge_style(status: str) -> tuple[BadgeColor, str]:
+    normalized = status.strip().lower()
+    if normalized in ("approve", "approved", "auto_approve", "covered", "open", "completed"):
+        return ("green", ":material/check_circle:")
+    if normalized in ("under_review", "needs_review", "manual_review", "pending", "partial"):
+        return ("orange", ":material/schedule:")
+    if normalized in ("deny", "denied", "reject", "rejected", "cancelled", "not_covered"):
+        return ("red", ":material/cancel:")
+    return ("blue", ":material/info:")
+
+
+def _format_amount(currency: str, value: Any) -> str:
+    if isinstance(value, (int, float)):
+        return f"{currency} {value:,.0f}"
+    return f"{currency} {value}"
 
 
 def _merge_stream_state(events: list[dict[str, Any]]) -> dict[str, Any]:
@@ -43,62 +72,132 @@ def _merge_stream_state(events: list[dict[str, Any]]) -> dict[str, Any]:
     return merged
 
 
+def _render_claim_record_card(claim_id: str, claim_detail: dict[str, Any]) -> None:
+    status_raw = str(claim_detail.get("claim_status", "unknown"))
+    severity_raw = str(claim_detail.get("severity", "unknown"))
+    damage_raw = str(claim_detail.get("damage_type", "unknown"))
+    policy_number = str(claim_detail.get("policy_number", "—"))
+    description = str(claim_detail.get("reported_description", "")).strip()
+
+    status_color, status_icon = _status_badge_style(status_raw)
+
+    with st.container(border=True):
+        col_title, col_badges = st.columns([3, 2], vertical_alignment="center")
+        with col_title:
+            st.markdown(f"#### Claim record — `{claim_id}`")
+        with col_badges:
+            with st.container(horizontal=True, horizontal_alignment="right"):
+                st.badge(_format_label(status_raw), icon=status_icon, color=status_color)
+                st.badge(f"Severity: {_format_label(severity_raw)}", color="gray")
+
+        col_policy, col_damage, col_severity, col_status = st.columns(4)
+        with col_policy:
+            st.caption("Policy")
+            st.markdown(f"**`{policy_number}`**")
+        with col_damage:
+            st.caption("Damage type")
+            st.markdown(f"**{_format_label(damage_raw)}**")
+        with col_severity:
+            st.caption("Severity")
+            st.markdown(f"**{_format_label(severity_raw)}**")
+        with col_status:
+            st.caption("Status")
+            st.markdown(f"**{_format_label(status_raw)}**")
+
+        if description:
+            st.caption("Reported description")
+            st.write(description)
+
+
+def _render_workflow_progress(events_list: list[str]) -> None:
+    if not events_list:
+        return
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.caption("Workflow progress:")
+        for event_key, label in STREAM_STEPS:
+            if event_key in events_list:
+                st.badge(label, icon=":material/check_circle:", color="green")
+            else:
+                st.badge(label, icon=":material/radio_button_unchecked:", color="gray")
+
+
 def _render_assessment_cards(state: dict[str, Any]) -> None:
     recommendation = str(state.get("recommendation", "unknown"))
-    summary = str(state.get("summary", ""))
-    st.markdown(f"**AI Recommendation:** `{recommendation}`")
-    if summary:
-        st.info(summary)
+    summary = str(state.get("summary", "")).strip()
+    rec_color, rec_icon = _status_badge_style(recommendation)
+
+    with st.container(border=True):
+        col_rec_label, col_rec_badge = st.columns([3, 2], vertical_alignment="center")
+        with col_rec_label:
+            st.markdown("#### AI recommendation")
+        with col_rec_badge:
+            with st.container(horizontal=True, horizontal_alignment="right"):
+                st.badge(_format_label(recommendation), icon=rec_icon, color=rec_color)
+        if summary:
+            st.info(summary, icon=":material/psychology:")
 
     col_policy, col_evidence, col_estimate = st.columns(3)
 
     with col_policy:
-        st.markdown("#### Policy Coverage")
-        policy_check = state.get("policy_check") or {}
-        policy_findings = state.get("policy_findings") or {}
-        coverage = policy_check.get("coverage_result", "unknown")
-        st.metric("Coverage Result", str(coverage))
-        rule_ids = policy_check.get("rule_ids", [])
-        if rule_ids:
-            st.caption(f"Rules: `{', '.join(rule_ids)}`")
-        if policy_findings.get("finding"):
-            st.write(policy_findings["finding"])
+        with st.container(border=True, height="stretch"):
+            st.markdown("#### :material/verified_user: Policy coverage")
+            policy_check = state.get("policy_check") or {}
+            policy_findings = state.get("policy_findings") or {}
+            coverage = str(policy_check.get("coverage_result", "unknown"))
+            cov_color, cov_icon = _status_badge_style(coverage)
+            st.badge(_format_label(coverage), icon=cov_icon, color=cov_color)
+            rule_ids = policy_check.get("rule_ids", [])
+            if rule_ids:
+                st.caption(f"Rules: `{', '.join(rule_ids)}`")
+            if policy_findings.get("finding"):
+                st.write(policy_findings["finding"])
 
     with col_evidence:
-        st.markdown("#### Evidence & SOP")
-        evidence_findings = state.get("evidence_findings") or {}
-        present = evidence_findings.get("evidence_present", [])
-        missing = evidence_findings.get("evidence_missing", [])
-        st.metric("Missing Items", len(missing))
-        if present:
-            st.caption(f"Present: `{', '.join(present)}`")
-        if missing:
-            st.warning(f"Missing: {', '.join(missing)}")
-        if evidence_findings.get("finding"):
-            st.write(evidence_findings["finding"])
+        with st.container(border=True, height="stretch"):
+            st.markdown("#### :material/fact_check: Evidence & SOP")
+            evidence_findings = state.get("evidence_findings") or {}
+            present = evidence_findings.get("evidence_present", [])
+            missing = evidence_findings.get("evidence_missing", [])
+            st.metric("Missing items", len(missing))
+            if present:
+                st.caption(f"Present: `{', '.join(present)}`")
+            if missing:
+                st.warning(f"Missing: {', '.join(missing)}", icon=":material/warning:")
+            if evidence_findings.get("finding"):
+                st.write(evidence_findings["finding"])
 
     with col_estimate:
-        st.markdown("#### Repair Estimate")
-        estimate = state.get("estimate") or {}
-        if estimate.get("ok"):
-            currency = estimate.get("currency", "INR")
-            total = estimate.get("total", 0)
-            st.metric("Indicative Total", f"{currency} {total}")
-            parts = estimate.get("parts_cost", 0)
-            labour = estimate.get("labour_cost", 0)
-            tax = estimate.get("tax", 0)
-            st.caption(f"Parts: {parts} | Labour: {labour} | Tax: {tax}")
-        else:
-            st.caption("No repair estimate available.")
+        with st.container(border=True, height="stretch"):
+            st.markdown("#### :material/payments: Repair estimate")
+            estimate = state.get("estimate") or {}
+            if estimate.get("ok"):
+                currency = str(estimate.get("currency", "INR"))
+                total = estimate.get("total", 0)
+                st.metric("Indicative total", _format_amount(currency, total))
+                parts = estimate.get("parts_subtotal")
+                if parts is None:
+                    parts = estimate.get("parts_cost", 0)
+                labour = estimate.get("labour_cost", 0)
+                tax = estimate.get("tax", 0)
+                st.caption(
+                    f"Parts: {_format_amount(currency, parts)} | "
+                    f"Labour: {_format_amount(currency, labour)} | "
+                    f"Tax: {_format_amount(currency, tax)}"
+                )
+            else:
+                st.caption("No repair estimate available.")
 
     citations = state.get("citations", [])
     if citations:
-        with st.expander(f"Assessment Citations ({len(citations)})", expanded=False):
+        with st.expander(f"Assessment citations ({len(citations)})", icon=":material/menu_book:", expanded=False):
             for citation in citations:
                 doc_id = citation.get("document_id", "unknown")
                 title = citation.get("title", "Untitled")
                 snippet = citation.get("snippet", "")
-                st.markdown(f"- **`{doc_id}`** ({title}): {snippet}")
+                with st.container(border=True):
+                    st.markdown(f"**`{doc_id}`** — {title}")
+                    if snippet:
+                        st.caption(snippet)
 
 
 def _set_claim_preset(widget_key: str, claim_id: str) -> None:
@@ -108,9 +207,7 @@ def _set_claim_preset(widget_key: str, claim_id: str) -> None:
 def render_assessment_view(thread: dict[str, Any], role: str) -> None:
     thread_id = str(thread.get("thread_id", ""))
     widget_key = thread_id or "draft_assess"
-    display_thread_id = thread_id or "New (unsaved)"
-    st.subheader("Claim Lookup & Preliminary Assessment")
-    st.caption(f"Assessment Thread: `{display_thread_id}`")
+    st.subheader("Claim lookup & preliminary assessment")
 
     claim_options = get_claim_options(role=role)
 
@@ -119,49 +216,55 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
     if default_claim in claim_options:
         default_index = claim_options.index(default_claim)
 
-    col_select, col_presets = st.columns([2, 3])
+    col_select, col_presets = st.columns([2, 3], vertical_alignment="top")
     with col_select:
-        selected_claim = st.selectbox(
-            "Select Claim ID",
-            options=claim_options,
-            index=default_index,
-            key=f"claim_select_{widget_key}",
-        )
+        with st.container(gap="small"):
+            st.markdown("Select claim ID")
+            selected_claim = st.selectbox(
+                "Select claim ID",
+                options=claim_options,
+                index=default_index,
+                label_visibility="collapsed",
+                key=f"claim_select_{widget_key}",
+            )
     with col_presets:
-        st.caption("Quick Demo Presets:")
-        with st.container(horizontal=True):
-            st.button(
-                "CLM-1004 (Hero)",
-                key=f"preset_1004_{widget_key}",
-                on_click=_set_claim_preset,
-                args=(widget_key, "CLM-1004"),
-            )
-            st.button(
-                "CLM-1001 (HITL)",
-                key=f"preset_1001_{widget_key}",
-                on_click=_set_claim_preset,
-                args=(widget_key, "CLM-1001"),
-            )
-            st.button(
-                "CLM-1007 (Cancelled)",
-                key=f"preset_1007_{widget_key}",
-                on_click=_set_claim_preset,
-                args=(widget_key, "CLM-1007"),
-            )
+        with st.container(gap="small"):
+            st.markdown("Quick demo presets")
+            with st.container(horizontal=True):
+                st.button(
+                    "CLM-1004 (Hero)",
+                    icon=":material/star:",
+                    key=f"preset_1004_{widget_key}",
+                    on_click=_set_claim_preset,
+                    args=(widget_key, "CLM-1004"),
+                )
+                st.button(
+                    "CLM-1001 (HITL)",
+                    icon=":material/person_check:",
+                    key=f"preset_1001_{widget_key}",
+                    on_click=_set_claim_preset,
+                    args=(widget_key, "CLM-1001"),
+                )
+                st.button(
+                    "CLM-1007 (Cancelled)",
+                    icon=":material/cancel:",
+                    key=f"preset_1007_{widget_key}",
+                    on_click=_set_claim_preset,
+                    args=(widget_key, "CLM-1007"),
+                )
 
     claim_detail = cached_get_claim(claim_id=selected_claim, role=role)
     if claim_detail.get("ok"):
-        with st.expander(f"Claim Record — {selected_claim}", expanded=True):
-            c1, c2, c3, c4 = st.columns(4)
-            c1.metric("Policy", str(claim_detail.get("policy_number", "")))
-            c2.metric("Damage", str(claim_detail.get("damage_type", "")))
-            c3.metric("Severity", str(claim_detail.get("severity", "")))
-            c4.metric("Status", str(claim_detail.get("claim_status", "")))
-            st.write(claim_detail.get("reported_description", ""))
+        _render_claim_record_card(selected_claim, claim_detail)
     elif claim_detail.get("error_code"):
         render_api_error(claim_detail, "Failed to load claim")
 
-    if st.button("Run Preliminary Assessment (Streaming)", type="primary", key=f"run_assess_{widget_key}"):
+    if st.button(
+        "Run preliminary assessment",
+        icon=":material/play_arrow:",
+        type="primary",
+        key=f"run_assess_{widget_key}",
+    ):
         if not thread_id:
             created = create_thread(
                 mode="assessment",
@@ -195,7 +298,8 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
                 stream_error = str(event.get("error", event.get("error_code", "Assessment failed")))
                 progress_box.write(f"Failed: {stream_error}")
             else:
-                progress_box.write(f"Completed step: `{event_name}` (node: `{event.get('node', '')}`)")
+                step_label = _STEP_LABELS.get(event_name, event_name)
+                progress_box.write(f"Completed: **{step_label}** (`{event.get('node', '')}`)")
 
         if stream_error:
             progress_box.update(label="Assessment failed", state="error")
@@ -231,35 +335,37 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
     events_list = payload.get("events", [])
     assessed_claim_id = str(payload.get("claim_id", selected_claim))
 
-    st.divider()
-    if events_list:
-        step_badges: list[str] = []
-        for event_key, label in STREAM_STEPS:
-            if event_key in events_list:
-                step_badges.append(f"[x] {label}")
-        if step_badges:
-            st.caption("Workflow Progress: " + " -> ".join(step_badges))
-
+    _render_workflow_progress(events_list)
     _render_assessment_cards(assessed_state)
 
-    st.divider()
-    st.markdown("#### Submit for Human Review")
-    default_idem_key = f"idem-{assessed_claim_id}-{thread_id}"
-    idem_key = st.text_input("Idempotency Key", value=default_idem_key, key=f"idem_{thread_id}")
+    with st.container(border=True):
+        st.markdown("#### Submit for human review")
+        default_idem_key = f"idem-{assessed_claim_id}-{thread_id}"
+        col_idem, col_submit = st.columns([3, 1], vertical_alignment="bottom")
+        with col_idem:
+            idem_key = st.text_input("Idempotency key", value=default_idem_key, key=f"idem_{thread_id}")
+        with col_submit:
+            submit_clicked = st.button(
+                "Submit for review",
+                icon=":material/send:",
+                type="primary",
+                width="stretch",
+                key=f"submit_review_{thread_id}",
+            )
 
-    if st.button("Submit for Review", key=f"submit_review_{thread_id}"):
-        res = submit_claim_for_review(
-            claim_id=assessed_claim_id,
-            thread_id=thread_id,
-            ai_recommendation=str(assessed_state.get("recommendation", "needs_review")),
-            summary=str(assessed_state.get("summary", "")),
-            idempotency_key=idem_key.strip() or f"idem-{uuid.uuid4().hex[:6]}",
-            role=role,
-        )
-        record_correlation_id(res)
-        if res.get("ok"):
-            invalidate_review_caches()
-            review = res.get("review", {})
-            st.success(f"Review Request `{review.get('review_id')}` status: `{review.get('status')}`")
-        else:
-            render_api_error(res, "Submit failed")
+        if submit_clicked:
+            res = submit_claim_for_review(
+                claim_id=assessed_claim_id,
+                thread_id=thread_id,
+                ai_recommendation=str(assessed_state.get("recommendation", "needs_review")),
+                summary=str(assessed_state.get("summary", "")),
+                idempotency_key=idem_key.strip() or f"idem-{uuid.uuid4().hex[:6]}",
+                role=role,
+            )
+            record_correlation_id(res)
+            if res.get("ok"):
+                invalidate_review_caches()
+                review = res.get("review", {})
+                st.success(f"Review request `{review.get('review_id')}` status: `{review.get('status')}`")
+            else:
+                render_api_error(res, "Submit failed")
