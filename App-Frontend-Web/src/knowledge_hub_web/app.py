@@ -88,17 +88,11 @@ def _init_session_state() -> None:
 def _render_health_status() -> None:
     health = cached_check_health()
     if health.get("ok") and health.get("status") == "ok":
-        st.success("Server: Online (SQLite + ChromaDB)")
+        st.success("Server: Online")
     elif health.get("ok"):
         st.warning(f"Server: {health.get('status', 'degraded')}")
     else:
         st.error("Server: Offline")
-
-
-def _render_correlation_id(corr_slot: st.delta_generator.DeltaGenerator) -> None:
-    corr_id = st.session_state.get("last_correlation_id", "")
-    if corr_id:
-        corr_slot.caption(f"Trace ID: `{corr_id}`")
 
 
 def _select_thread(thread_id: str, mode: str) -> None:
@@ -246,9 +240,8 @@ def _render_sidebar() -> tuple[str, st.delta_generator.DeltaGenerator]:
             role = str(selected_role)
 
         _render_health_status()
-        corr_slot = st.empty()
 
-    return role, corr_slot
+    return role
 
 
 @st.fragment
@@ -268,7 +261,7 @@ def main() -> None:
     st.set_page_config(page_title="KnowledgeHub — Northstar Assurance", layout="wide")
     st.logo(str(LOGO_PATH), size="large")
     _init_session_state()
-    role, corr_slot = _render_sidebar()
+    role = _render_sidebar()
 
     active_view = st.session_state.get("active_view", "chat")
     if active_view == "review_audit":
@@ -295,8 +288,6 @@ def main() -> None:
             render_assessment_view(thread=thread, role=role)
         else:
             render_chat_view(thread=thread, role=role)
-
-    _render_correlation_id(corr_slot)
 
 
 if __name__ == "__main__":

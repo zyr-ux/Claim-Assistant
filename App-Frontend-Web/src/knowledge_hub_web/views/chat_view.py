@@ -94,7 +94,18 @@ def _poll_pending_chat(thread_id: str) -> None:
     future = job["future"]
     if not future.done():
         with st.chat_message("assistant"):
-            st.info("Searching KnowledgeHub...")
+            st.markdown(
+                """
+                <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;
+                            border-radius:8px;background-color:rgba(28,131,225,0.12);color:#90caf9;">
+                    <div style="width:16px;height:16px;border:2px solid #90caf9;border-top-color:transparent;
+                                border-radius:50%;animation:kh-spin 0.8s linear infinite;"></div>
+                    <span>Searching KnowledgeHub...</span>
+                </div>
+                <style>@keyframes kh-spin{to{transform:rotate(360deg);}}</style>
+                """,
+                unsafe_allow_html=True,
+            )
         return
 
     pending_jobs.pop(thread_id, None)
@@ -105,7 +116,6 @@ def _poll_pending_chat(thread_id: str) -> None:
 def render_chat_view(thread: dict[str, Any], role: str) -> None:
     thread_id = str(thread.get("thread_id", ""))
     _drain_completed_chat_jobs(thread_id)
-    st.subheader("Knowledge Base Q&A")
 
     allowed_levels = ROLE_ACCESS_LEVELS.get(role, [])
     selected_sources = SOURCE_TYPES
@@ -114,25 +124,41 @@ def render_chat_view(thread: dict[str, Any], role: str) -> None:
     messages: list[dict[str, Any]] = []
     if thread_id:
         messages = get_thread_messages(thread_id)
-    for msg in messages:
-        sender = str(msg["sender"])
-        content = str(msg["content"])
-        payload = msg.get("payload", {})
-        with st.chat_message(sender):
-            if payload.get("is_error"):
-                st.error(content)
-            else:
-                if sender == "assistant" and "insufficient evidence" in content.lower():
-                    st.warning("Abstained — insufficient grounded evidence for your role/filter.")
-                st.markdown(content)
-                if sender == "assistant":
-                    _render_citations(payload.get("citations", []))
 
     pending_jobs = st.session_state.get("pending_chat_jobs", {})
-    if thread_id and thread_id in pending_jobs:
-        _poll_pending_chat(thread_id)
+    has_activity = bool(messages) or (bool(thread_id) and thread_id in pending_jobs)
+    placeholder_text = "Ask a policy, SOP, or historical claim question..."
 
-    prompt = st.chat_input("Ask a policy, SOP, or historical claim question...")
+    if not has_activity:
+        st.markdown("<div style='height: 22vh;'></div>", unsafe_allow_html=True)
+        _, center_col, _ = st.columns([1, 2.5, 1])
+        with center_col:
+            st.markdown(
+                "<h2 style='text-align: center; margin-bottom: 1rem;'>Chat about policies</h2>",
+                unsafe_allow_html=True,
+            )
+            prompt = st.chat_input(placeholder_text)
+    else:
+        st.subheader("Chat about policies")
+        for msg in messages:
+            sender = str(msg["sender"])
+            content = str(msg["content"])
+            payload = msg.get("payload", {})
+            with st.chat_message(sender):
+                if payload.get("is_error"):
+                    st.error(content)
+                else:
+                    if sender == "assistant" and "insufficient evidence" in content.lower():
+                        st.warning("Abstained — insufficient grounded evidence for your role/filter.")
+                    st.markdown(content)
+                    if sender == "assistant":
+                        _render_citations(payload.get("citations", []))
+
+        if thread_id and thread_id in pending_jobs:
+            _poll_pending_chat(thread_id)
+
+        prompt = st.chat_input(placeholder_text)
+
     if not prompt:
         return
 
