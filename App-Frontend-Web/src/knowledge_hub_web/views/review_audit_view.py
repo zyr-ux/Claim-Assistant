@@ -276,7 +276,7 @@ def _render_eval_scorecard() -> None:
 def render_review_audit_view(role: str) -> None:
     if role != "claims_reviewer":
         render_role_restriction_warning(
-            "Human-in-the-loop review is restricted to the Claims Reviewer role. "
+            "Human review is restricted to the Claims Reviewer role. "
             "Switch to Claims Reviewer in the sidebar to view and act on the reviewer queue."
         )
         return
