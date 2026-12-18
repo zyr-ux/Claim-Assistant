@@ -4,6 +4,11 @@ import streamlit as st
 
 from knowledge_hub_web.api_client import query_knowledge
 from knowledge_hub_web.cache import get_chat_executor
+from knowledge_hub_web.components.citations import (
+    format_inline_citations,
+    inject_citation_styles,
+    render_citations,
+)
 from knowledge_hub_web.config import ROLE_ACCESS_LEVELS, SOURCE_TYPES, TOP_K
 from knowledge_hub_web.helpers import record_correlation_id
 from knowledge_hub_web.thread_store import (
@@ -14,30 +19,15 @@ from knowledge_hub_web.thread_store import (
 )
 
 
-def _render_citations(citations: list[dict[str, Any]]) -> None:
-    if not citations:
-        return
-    with st.expander(f"Source Citations ({len(citations)})", expanded=False):
-        for index, citation in enumerate(citations, start=1):
-            doc_id = citation.get("document_id", "unknown")
-            title = citation.get("title", "Untitled")
-            source_type = citation.get("source_type", "unknown")
-            section = citation.get("section")
-            page = citation.get("page")
-            snippet = citation.get("snippet", "")
-
-            location_parts: list[str] = []
-            if section:
-                location_parts.append(f"Section: {section}")
-            if page is not None:
-                location_parts.append(f"Page: {page}")
-            location_text = " | ".join(location_parts)
-
-            st.markdown(f"**{index}. `{doc_id}` — {title}** (`{source_type}`)")
-            if location_text:
-                st.caption(location_text)
-            if snippet:
-                st.text(snippet)
+def _resolve_future_result(future: Any) -> dict[str, Any]:
+    try:
+        return dict(future.result())
+    except Exception:
+        return {
+            "ok": False,
+            "error_code": "QUERY_ERROR",
+            "message": "Something went wrong while processing your question.",
+        }
 
 
 def _persist_chat_job_result(thread_id: str, job: dict[str, Any], response: dict[str, Any]) -> None:
@@ -75,13 +65,10 @@ def _persist_chat_job_result(thread_id: str, job: dict[str, Any], response: dict
 
 def _drain_completed_chat_jobs(active_thread_id: str) -> None:
     pending_jobs = st.session_state.get("pending_chat_jobs", {})
-    completed_ids: list[str] = []
-    for job_thread_id, job in pending_jobs.items():
+    for job_thread_id, job in list(pending_jobs.items()):
         if job_thread_id != active_thread_id and job["future"].done():
-            completed_ids.append(job_thread_id)
-    for job_thread_id in completed_ids:
-        finished_job = pending_jobs.pop(job_thread_id)
-        _persist_chat_job_result(job_thread_id, finished_job, finished_job["future"].result())
+            finished_job = pending_jobs.pop(job_thread_id)
+            _persist_chat_job_result(job_thread_id, finished_job, _resolve_future_result(finished_job["future"]))
 
 
 @st.fragment(run_every="0.3s")
@@ -109,58 +96,47 @@ def _poll_pending_chat(thread_id: str) -> None:
         return
 
     pending_jobs.pop(thread_id, None)
-    _persist_chat_job_result(thread_id, job, future.result())
+    _persist_chat_job_result(thread_id, job, _resolve_future_result(future))
     st.rerun(scope="app")
 
 
-def render_chat_view(thread: dict[str, Any], role: str) -> None:
-    thread_id = str(thread.get("thread_id", ""))
-    _drain_completed_chat_jobs(thread_id)
+def _render_empty_chat(placeholder_text: str) -> str | None:
+    st.markdown("<div style='height: 22vh;'></div>", unsafe_allow_html=True)
+    _, center_col, _ = st.columns([1, 2.5, 1])
+    with center_col:
+        st.markdown(
+            "<h2 style='text-align: center; margin-bottom: 1rem;'>Chat about policies and claims</h2>",
+            unsafe_allow_html=True,
+        )
+        return st.chat_input(placeholder_text)
 
+
+def _render_chat_history(messages: list[dict[str, Any]]) -> None:
+    st.subheader("Chat about policies and claims")
+    inject_citation_styles()
+    for msg in messages:
+        sender = str(msg["sender"])
+        content = str(msg["content"])
+        payload = msg.get("payload", {})
+        with st.chat_message(sender):
+            if payload.get("is_error"):
+                st.error(content)
+            elif sender == "assistant":
+                if "insufficient evidence" in content.lower():
+                    st.warning("Abstained — insufficient grounded evidence for your role/filter.")
+                citations = payload.get("citations", [])
+                formatted_content, has_inline = format_inline_citations(content, citations)
+                st.markdown(formatted_content, unsafe_allow_html=has_inline)
+                render_citations(citations)
+            else:
+                st.markdown(content)
+
+
+def _handle_chat_prompt(prompt: str, thread: dict[str, Any], role: str) -> None:
+    thread_id = str(thread.get("thread_id", ""))
     allowed_levels = ROLE_ACCESS_LEVELS.get(role, [])
     selected_sources = SOURCE_TYPES
     top_k = TOP_K
-
-    messages: list[dict[str, Any]] = []
-    if thread_id:
-        messages = get_thread_messages(thread_id)
-
-    pending_jobs = st.session_state.get("pending_chat_jobs", {})
-    has_activity = bool(messages) or (bool(thread_id) and thread_id in pending_jobs)
-    placeholder_text = "Ask a policy, SOP, or historical claim question..."
-
-    if not has_activity:
-        st.markdown("<div style='height: 22vh;'></div>", unsafe_allow_html=True)
-        _, center_col, _ = st.columns([1, 2.5, 1])
-        with center_col:
-            st.markdown(
-                "<h2 style='text-align: center; margin-bottom: 1rem;'>Chat about policies and claims</h2>",
-                unsafe_allow_html=True,
-            )
-            prompt = st.chat_input(placeholder_text)
-    else:
-        st.subheader("Chat about policies and claims")
-        for msg in messages:
-            sender = str(msg["sender"])
-            content = str(msg["content"])
-            payload = msg.get("payload", {})
-            with st.chat_message(sender):
-                if payload.get("is_error"):
-                    st.error(content)
-                else:
-                    if sender == "assistant" and "insufficient evidence" in content.lower():
-                        st.warning("Abstained — insufficient grounded evidence for your role/filter.")
-                    st.markdown(content)
-                    if sender == "assistant":
-                        _render_citations(payload.get("citations", []))
-
-        if thread_id and thread_id in pending_jobs:
-            _poll_pending_chat(thread_id)
-
-        prompt = st.chat_input(placeholder_text)
-
-    if not prompt:
-        return
 
     short_title = prompt.strip()[:42]
     if len(prompt.strip()) > 42:
@@ -193,3 +169,27 @@ def render_chat_view(thread: dict[str, Any], role: str) -> None:
         "top_k": top_k,
     }
     st.rerun()
+
+
+def render_chat_view(thread: dict[str, Any], role: str) -> None:
+    thread_id = str(thread.get("thread_id", ""))
+    _drain_completed_chat_jobs(thread_id)
+
+    messages: list[dict[str, Any]] = []
+    if thread_id:
+        messages = get_thread_messages(thread_id)
+
+    pending_jobs = st.session_state.get("pending_chat_jobs", {})
+    has_activity = bool(messages) or (bool(thread_id) and thread_id in pending_jobs)
+    placeholder_text = "Ask a policy, SOP, or historical claim question..."
+
+    if not has_activity:
+        prompt = _render_empty_chat(placeholder_text)
+    else:
+        _render_chat_history(messages)
+        if thread_id and thread_id in pending_jobs:
+            _poll_pending_chat(thread_id)
+        prompt = st.chat_input(placeholder_text, disabled=thread_id in pending_jobs)
+
+    if prompt:
+        _handle_chat_prompt(prompt, thread, role)

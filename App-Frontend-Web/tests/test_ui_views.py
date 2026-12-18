@@ -5,7 +5,9 @@ from unittest.mock import patch
 from streamlit.testing.v1 import AppTest
 
 from knowledge_hub_web import cache
+from knowledge_hub_web.components.citations import format_inline_citations
 from knowledge_hub_web.thread_store import append_thread_message, create_thread
+from knowledge_hub_web.views.chat_view import _resolve_future_result
 
 APP_PATH = str(Path(__file__).resolve().parents[1] / "src" / "knowledge_hub_web" / "app.py")
 
@@ -367,3 +369,103 @@ def test_assessment_view_renders_completed_human_review_decision(tmp_path: Path,
             if "Reviewer: **sid**" in cap.value:
                 found_reviewer = True
         assert found_reviewer
+
+
+def test_format_inline_citations_replaces_numbered_markers_and_escapes_html() -> None:
+    citations = [
+        {
+            "index": 1,
+            "document_id": "POL-001",
+            "title": "Comprehensive Motor Policy",
+            "source_type": "policy",
+            "section": "Section 1",
+            "page": 2,
+            "snippet": "Covers <script>alert(1)</script> accidental loss.",
+        },
+        {
+            "index": 2,
+            "document_id": "POL-001",
+            "title": "Comprehensive Motor Policy",
+            "source_type": "policy",
+            "section": "Section 2",
+            "page": 3,
+            "snippet": "Own-damage collision cover.",
+        },
+    ]
+    text = "Rule [1] and collision [2] and unknown [9]."
+
+    formatted, has_inline = format_inline_citations(text, citations)
+
+    assert has_inline is True
+    assert '<sup class="kh-cite-sup">[1]</sup>' in formatted
+    assert '<sup class="kh-cite-sup">[2]</sup>' in formatted
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in formatted
+    assert "[9]" in formatted
+
+
+def test_format_inline_citations_handles_empty_or_unmatched_citations() -> None:
+    text = "No citations here [1]."
+
+    formatted_empty, has_inline_empty = format_inline_citations(text, [])
+    assert has_inline_empty is False
+    assert formatted_empty == text
+
+    formatted_unmatched, has_inline_unmatched = format_inline_citations(
+        text,
+        [
+            {
+                "index": 2,
+                "document_id": "SOP-002",
+                "title": "Claims SOP",
+                "source_type": "sop",
+                "snippet": "Check photos.",
+            }
+        ],
+    )
+    assert has_inline_unmatched is False
+    assert formatted_unmatched == text
+
+
+def test_resolve_future_result_handles_worker_exception() -> None:
+    class _FailingFuture:
+        def result(self) -> dict[str, Any]:
+            raise RuntimeError("boom")
+
+    resolved = _resolve_future_result(_FailingFuture())
+    assert resolved["ok"] is False
+    assert resolved["error_code"] == "QUERY_ERROR"
+
+
+def test_chat_view_renders_inline_superscript_citations(tmp_path: Path, monkeypatch: Any) -> None:
+    db_path = tmp_path / "ui_threads.db"
+    monkeypatch.setattr("knowledge_hub_web.thread_store.UI_DB_PATH", db_path)
+    created = create_thread(mode="chat", role="claims_officer", title="Policy Chat", db_path=db_path)
+    thread_id = str(created["thread_id"])
+    append_thread_message(
+        thread_id=thread_id,
+        sender="assistant",
+        content="Binding policy rule [1].",
+        payload={
+            "citations": [
+                {
+                    "index": 1,
+                    "document_id": "POL-001",
+                    "title": "Comprehensive Motor Policy",
+                    "source_type": "policy",
+                    "section": "Section 1",
+                    "snippet": "Covers accidental loss.",
+                }
+            ]
+        },
+        db_path=db_path,
+    )
+
+    with patch("knowledge_hub_web.cache.check_health", return_value={"ok": True, "status": "ok"}):
+        at = AppTest.from_file(APP_PATH, default_timeout=10).run()
+        at.sidebar.button(key=f"open_{thread_id}").click().run()
+        assert not at.exception
+        found_sup = False
+        for md in at.markdown:
+            if '<sup class="kh-cite-sup">[1]</sup>' in md.value:
+                found_sup = True
+        assert found_sup
