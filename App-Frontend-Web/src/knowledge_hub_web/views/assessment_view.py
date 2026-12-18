@@ -13,6 +13,11 @@ from knowledge_hub_web.cache import (
     get_claim_options,
     invalidate_review_caches,
 )
+from knowledge_hub_web.components.citations import (
+    format_inline_citations,
+    inject_citation_styles,
+    render_citations,
+)
 from knowledge_hub_web.helpers import (
     format_label,
     format_timestamp,
@@ -191,6 +196,8 @@ def _render_human_review_decision(submitted_review: dict[str, Any]) -> None:
 
 
 def _render_assessment_cards(state: dict[str, Any]) -> None:
+    inject_citation_styles()
+    citations = state.get("citations", [])
     recommendation = str(state.get("recommendation", "unknown"))
     summary = str(state.get("summary", "")).strip()
     rec_color, rec_icon = _status_badge_style(recommendation)
@@ -199,7 +206,12 @@ def _render_assessment_cards(state: dict[str, Any]) -> None:
         st.markdown("#### :material/psychology: AI recommendation")
         st.markdown(f"### :{rec_color}[{rec_icon} {_format_label(recommendation)}]")
         if summary:
-            st.write(summary)
+            formatted_summary, has_summary_citations = format_inline_citations(
+                summary,
+                citations,
+                message_key="assessment",
+            )
+            st.markdown(formatted_summary, unsafe_allow_html=has_summary_citations)
 
     col_policy, col_evidence, col_estimate = st.columns(3)
 
@@ -212,7 +224,12 @@ def _render_assessment_cards(state: dict[str, Any]) -> None:
             cov_color, cov_icon = _status_badge_style(coverage)
             st.badge(_format_label(coverage), icon=cov_icon, color=cov_color)
             if policy_findings.get("finding"):
-                st.write(policy_findings["finding"])
+                formatted_policy, has_policy_citations = format_inline_citations(
+                    str(policy_findings["finding"]),
+                    citations,
+                    message_key="assessment",
+                )
+                st.markdown(formatted_policy, unsafe_allow_html=has_policy_citations)
 
     with col_evidence:
         with st.container(border=True, height="stretch"):
@@ -223,7 +240,12 @@ def _render_assessment_cards(state: dict[str, Any]) -> None:
             if missing:
                 st.warning(f"Missing: {', '.join(missing)}", icon=":material/warning:")
             if evidence_findings.get("finding"):
-                st.write(evidence_findings["finding"])
+                formatted_evidence, has_evidence_citations = format_inline_citations(
+                    str(evidence_findings["finding"]),
+                    citations,
+                    message_key="assessment",
+                )
+                st.markdown(formatted_evidence, unsafe_allow_html=has_evidence_citations)
 
     with col_estimate:
         with st.container(border=True, height="stretch"):
@@ -246,17 +268,7 @@ def _render_assessment_cards(state: dict[str, Any]) -> None:
             else:
                 st.caption("No repair estimate available.")
 
-    citations = state.get("citations", [])
-    if citations:
-        with st.expander(f"Assessment citations ({len(citations)})", icon=":material/menu_book:", expanded=False):
-            for citation in citations:
-                doc_id = citation.get("document_id", "unknown")
-                title = citation.get("title", "Untitled")
-                snippet = citation.get("snippet", "")
-                with st.container(border=True):
-                    st.markdown(f"**`{doc_id}`** — {title}")
-                    if snippet:
-                        st.caption(snippet)
+    render_citations(citations, message_key="assessment")
 
 
 def _set_claim_preset(widget_key: str, claim_id: str) -> None:

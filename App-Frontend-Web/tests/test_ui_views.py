@@ -105,9 +105,9 @@ def test_assessment_view_renders_saved_assessment_results(tmp_path: Path, monkey
             "events": ["claim_loaded", "policy_checked", "evidence_retrieved", "estimate_calculated"],
             "state": {
                 "recommendation": "approve",
-                "summary": "Front bumper collision is covered under policy.",
+                "summary": "Front bumper collision is covered under policy [1].",
                 "policy_check": {"coverage_result": "covered", "rule_ids": ["POL-R1"]},
-                "policy_findings": {"finding": "Covered with standard deductible."},
+                "policy_findings": {"finding": "Covered with standard deductible [1]."},
                 "evidence_findings": {
                     "evidence_present": ["photos", "police_report"],
                     "evidence_missing": [],
@@ -123,8 +123,10 @@ def test_assessment_view_renders_saved_assessment_results(tmp_path: Path, monkey
                 },
                 "citations": [
                     {
+                        "index": 1,
                         "document_id": "POL-001",
                         "title": "Auto Comprehensive Policy",
+                        "source_type": "policy",
                         "snippet": "Covers front bumper damage.",
                     }
                 ],
