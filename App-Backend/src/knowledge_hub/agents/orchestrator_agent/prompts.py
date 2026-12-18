@@ -28,5 +28,5 @@ ORCHESTRATOR_ROUTING_PROMPT = (
     "(e.g. CLM-1001 or an explicit claim ID).\n"
     "- 'chat': for everything else, including greetings ('hi', 'hello'), general chat, capability questions, "
     "and policy, SOP, or historical claim questions.\n"
-    "Reply with ONLY one word: claim_assessment or chat."
+    "Return a structured routing decision with route ('claim_assessment' or 'chat') and claim_id if present."
 )

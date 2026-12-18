@@ -69,6 +69,19 @@ def test_orchestrator_greeting_skips_rag_tool(monkeypatch: Any, offline_llm: Non
     assert output["result"]["citations"] == []
 
 
+def test_orchestrator_structured_routing_redirects_when_assessment_disallowed(offline_llm: None) -> None:
+    del offline_llm
+    output = run_orchestrator(
+        prompt="Please assess this motor claim for me",
+        role="claims_officer",
+        thread_id="orch-structured-redirect",
+        allow_assessment=False,
+    )
+    assert output["route"] == "claim_assessment"
+    assert "redirected:assessment_tab" in output["events"]
+    assert "Assessment tab" in output["result"]["answer"]
+
+
 def test_react_loop_guards_prevent_infinite_tool_loops() -> None:
     tool_call_msg = AIMessage(
         content="",

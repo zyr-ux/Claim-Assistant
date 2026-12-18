@@ -14,6 +14,7 @@ from knowledge_hub.agents.chat_agent.chat_graph import build_chat_graph
 from knowledge_hub.agents.guardrails import validate_user_input
 from knowledge_hub.agents.orchestrator_agent.prompts import ORCHESTRATOR_ROUTING_PROMPT, ORCHESTRATOR_SYSTEM_PROMPT
 from knowledge_hub.config.settings import GEMINI_CHAT_MODEL
+from knowledge_hub.schemas.agents import RouteDecision
 
 ORCHESTRATOR_PROMPT = ChatPromptTemplate.from_messages(
     [
@@ -87,13 +88,16 @@ def route_node(state: OrchestratorState) -> dict[str, Any]:
 
     llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
     messages = ORCHESTRATOR_PROMPT.format_messages(prompt=state["prompt"])
-    response = llm.invoke(messages)
-    decision = str(getattr(response, "content", response)).strip().lower()
-    if "claim_assessment" in decision:
-        return {
+    structured_llm = llm.with_structured_output(RouteDecision, method="json_schema")
+    decision = cast(RouteDecision, structured_llm.invoke(messages))
+    if decision.route == "claim_assessment":
+        routed_state: dict[str, Any] = {
             "route": "claim_assessment",
             "events": ["routed:claim_assessment"],
         }
+        if decision.claim_id:
+            routed_state["claim_id"] = decision.claim_id
+        return routed_state
     return {
         "route": "chat",
         "events": ["routed:chat"],

@@ -10,13 +10,20 @@ _GREETING_WORDS = {"hi", "hello", "hey", "thanks", "thank you", "help"}
 
 
 class FakeToolCallingLLM:
-    def __init__(self, bound_tools: list[Any] | None = None) -> None:
+    def __init__(self, bound_tools: list[Any] | None = None, structured_schema: Any = None) -> None:
         self.bound_tools = bound_tools or []
+        self.structured_schema = structured_schema
 
     def bind_tools(self, tools: list[Any]) -> "FakeToolCallingLLM":
-        return FakeToolCallingLLM(bound_tools=tools)
+        return FakeToolCallingLLM(bound_tools=tools, structured_schema=self.structured_schema)
 
-    def invoke(self, messages: list[BaseMessage]) -> AIMessage:
+    def with_structured_output(self, schema: Any, method: str = "json_schema") -> "FakeToolCallingLLM":
+        del method
+        return FakeToolCallingLLM(bound_tools=self.bound_tools, structured_schema=schema)
+
+    def invoke(self, messages: list[BaseMessage]) -> Any:
+        if self.structured_schema is not None:
+            return self._handle_structured_output(messages)
         if not self.bound_tools:
             return self._handle_unbound(messages)
 
@@ -28,6 +35,19 @@ class FakeToolCallingLLM:
             return self._handle_assessment_turn(messages)
 
         return self._handle_chat_turn(messages)
+
+    def _handle_structured_output(self, messages: list[BaseMessage]) -> Any:
+        last_text = ""
+        for msg in reversed(messages):
+            if isinstance(msg, HumanMessage):
+                last_text = str(msg.content)
+                break
+        match = re.search(r"\bCLM-\d+\b", last_text.upper())
+        if match:
+            return self.structured_schema(route="claim_assessment", claim_id=match.group(0))
+        if "assess" in last_text.lower() and "claim" in last_text.lower():
+            return self.structured_schema(route="claim_assessment", claim_id=None)
+        return self.structured_schema(route="chat", claim_id=None)
 
     def _handle_unbound(self, messages: list[BaseMessage]) -> AIMessage:
         last_text = ""
