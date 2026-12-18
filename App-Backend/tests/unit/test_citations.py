@@ -2,7 +2,7 @@ from langchain_core.messages import ToolMessage
 
 from knowledge_hub.agents.react_loop import extract_chunks_and_citations_from_messages
 from knowledge_hub.rag.answer_generator import format_context
-from knowledge_hub.rag.citations import extract_citations
+from knowledge_hub.rag.citations import extract_citations, filter_citations_by_answer
 from knowledge_hub.rag.prompts import build_rag_prompt
 
 
@@ -100,3 +100,54 @@ def test_extract_chunks_and_citations_from_tool_messages() -> None:
     assert citations[0]["document_id"] == "POL-001"
     assert citations[1]["index"] == 2
     assert citations[1]["document_id"] == "SOP-001"
+
+
+def test_filter_citations_by_answer_keeps_and_renumbers_referenced_indices() -> None:
+    citations = [
+        {"index": 1, "document_id": "CLM-1001"},
+        {"index": 2, "document_id": "CLM-1002"},
+        {"index": 3, "document_id": "CLM-1003"},
+    ]
+
+    text_single, filtered_single = filter_citations_by_answer("Chosen claim is CLM-1001 [1].", citations)
+    assert text_single == "Chosen claim is CLM-1001 [1]."
+    assert len(filtered_single) == 1
+    assert filtered_single[0]["document_id"] == "CLM-1001"
+
+    text_sparse, filtered_sparse = filter_citations_by_answer("See [3] and [1] and [99] for details.", citations)
+    assert text_sparse == "See [1] and [2] and [99] for details."
+    assert len(filtered_sparse) == 2
+    assert filtered_sparse[0]["index"] == 1
+    assert filtered_sparse[0]["document_id"] == "CLM-1003"
+    assert filtered_sparse[1]["index"] == 2
+    assert filtered_sparse[1]["document_id"] == "CLM-1001"
+
+
+def test_filter_citations_by_answer_returns_empty_when_unreferenced_or_empty() -> None:
+    models = extract_citations(
+        [
+            {
+                "text": "Claim details.",
+                "metadata": {"document_id": "CLM-1001", "title": "Claim 1001", "source_type": "historical_claim"},
+            },
+            {
+                "text": "Second claim details.",
+                "metadata": {"document_id": "CLM-1002", "title": "Claim 1002", "source_type": "historical_claim"},
+            },
+        ]
+    )
+
+    abstain_text, abstain_citations = filter_citations_by_answer(
+        "Insufficient evidence in the available documents.", models
+    )
+    assert abstain_text == "Insufficient evidence in the available documents."
+    assert abstain_citations == []
+
+    second_only_text, second_only_citations = filter_citations_by_answer("Only [2] applies.", models)
+    assert second_only_text == "Only [1] applies."
+    assert len(second_only_citations) == 1
+    assert second_only_citations[0].index == 1
+    assert second_only_citations[0].document_id == "CLM-1002"
+
+    assert filter_citations_by_answer("", models) == ("", [])
+    assert filter_citations_by_answer("See [1].", []) == ("See [1].", [])

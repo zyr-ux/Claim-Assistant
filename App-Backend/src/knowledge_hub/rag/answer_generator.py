@@ -3,7 +3,7 @@ from typing import Any
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 from knowledge_hub.config.settings import GEMINI_CHAT_MODEL
-from knowledge_hub.rag.citations import extract_citations
+from knowledge_hub.rag.citations import extract_citations, filter_citations_by_answer
 from knowledge_hub.rag.prompts import build_rag_prompt
 from knowledge_hub.schemas.assessment import Citation
 
@@ -56,5 +56,5 @@ def generate_grounded_answer(
     response = llm.invoke(prompt)
     raw_content = getattr(response, "content", response)
     answer_text = extract_text_content(raw_content)
-    citations = extract_citations(chunks)
+    answer_text, citations = filter_citations_by_answer(answer_text, extract_citations(chunks))
     return answer_text, citations

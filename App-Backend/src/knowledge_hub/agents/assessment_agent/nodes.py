@@ -16,6 +16,7 @@ from knowledge_hub.agents.react_loop import (
 )
 from knowledge_hub.config.settings import GEMINI_CHAT_MODEL
 from knowledge_hub.rag.answer_generator import extract_text_content, format_context
+from knowledge_hub.rag.citations import filter_citations_by_answer
 from knowledge_hub.retrieval.retriever import hybrid_retrieve
 from knowledge_hub.tools.tool_nodes import (
     tool_calculate_repair_estimate,
@@ -217,6 +218,8 @@ def finalize_assessment_node(state: ClaimAssessmentState) -> dict[str, Any]:
 
     if not summary:
         summary = f"Claim {state['claim_id']} preliminary assessment completed ({recommendation})."
+
+    summary, citations = filter_citations_by_answer(summary, citations)
 
     return {
         "recommendation": recommendation,

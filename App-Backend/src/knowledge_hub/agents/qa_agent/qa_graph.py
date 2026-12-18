@@ -18,6 +18,7 @@ from knowledge_hub.agents.react_loop import (
 )
 from knowledge_hub.config.settings import CHROMA_COLLECTION_NAME, GEMINI_CHAT_MODEL
 from knowledge_hub.rag.answer_generator import extract_text_content, format_context, generate_grounded_answer
+from knowledge_hub.rag.citations import filter_citations_by_answer
 from knowledge_hub.retrieval.retriever import hybrid_retrieve
 
 _DEFAULT_QA_CHECKPOINTER = MemorySaver()
@@ -227,6 +228,7 @@ def finalize_chat_node(state: QAState) -> dict[str, Any]:
     citations = state.get("citations", [])
     if not chunks and lc_messages:
         chunks, citations = extract_chunks_and_citations_from_messages(lc_messages)
+    answer_text, citations = filter_citations_by_answer(answer_text, citations)
 
     new_messages: list[dict[str, str]] = []
     if state.get("session_id"):
