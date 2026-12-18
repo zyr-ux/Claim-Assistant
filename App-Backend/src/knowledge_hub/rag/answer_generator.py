@@ -8,9 +8,9 @@ from knowledge_hub.rag.prompts import build_rag_prompt
 from knowledge_hub.schemas.assessment import Citation
 
 
-def format_context(chunks: list[dict[str, Any]]) -> str:
+def format_context(chunks: list[dict[str, Any]], start_index: int = 1) -> str:
     blocks: list[str] = []
-    for index, chunk in enumerate(chunks, 1):
+    for index, chunk in enumerate(chunks, start_index):
         meta = chunk.get("metadata", {})
         doc_id = meta.get("document_id", "unknown")
         source_type = meta.get("source_type", "unknown")

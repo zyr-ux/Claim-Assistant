@@ -17,6 +17,7 @@ def analyze_policy_findings(
     policy_check: dict[str, Any],
     rag_chunks: list[dict[str, Any]] | None = None,
     llm_client: Any = None,
+    citation_start_index: int = 1,
 ) -> dict[str, Any]:
     coverage_result = str(policy_check.get("coverage_result", "needs_review"))
     rule_ids = policy_check.get("rule_ids", [])
@@ -28,12 +29,13 @@ def analyze_policy_findings(
         llm = llm_client
         if llm is None:
             llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
-        context_text = format_context(rag_chunks)
+        context_text = format_context(rag_chunks, start_index=citation_start_index)
         prompt = (
             f"You are a motor insurance policy specialist. "
             f"Claim damage_type={claim.get('damage_type')}, policy_type={policy_check.get('policy_type')}, "
             f"deterministic_check={coverage_result} ({explanation}). "
-            f"Using ONLY the context below, write a concise 2-sentence policy finding with document_id citations.\n\n"
+            "Using ONLY the context below, write a concise 2-sentence policy finding and cite sources inline "
+            "using the chunk number in square brackets (e.g., [1], [2]).\n\n"
             f"Context:\n{context_text}"
         )
         response = llm.invoke(prompt)
@@ -52,6 +54,7 @@ def analyze_evidence_findings(
     claim: dict[str, Any],
     rag_chunks: list[dict[str, Any]] | None = None,
     llm_client: Any = None,
+    citation_start_index: int = 1,
 ) -> dict[str, Any]:
     present = claim.get("evidence_present", [])
     missing = claim.get("evidence_missing", [])
@@ -67,12 +70,12 @@ def analyze_evidence_findings(
         llm = llm_client
         if llm is None:
             llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
-        context_text = format_context(rag_chunks)
+        context_text = format_context(rag_chunks, start_index=citation_start_index)
         prompt = (
             f"You are a motor claims evidence specialist. "
             f"Damage={claim.get('damage_type')}, present={present}, missing={missing}. "
-            "Using ONLY the SOP context below, write a concise 2-sentence evidence finding "
-            "with document_id citations.\n\n"
+            "Using ONLY the SOP context below, write a concise 2-sentence evidence finding and cite sources inline "
+            "using the chunk number in square brackets (e.g., [1], [2]).\n\n"
             f"Context:\n{context_text}"
         )
         response = llm.invoke(prompt)

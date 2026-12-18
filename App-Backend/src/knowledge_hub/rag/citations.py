@@ -14,9 +14,9 @@ def _build_snippet(text: str, max_chars: int = 280) -> str:
     return trimmed.rstrip() + "..."
 
 
-def extract_citations(chunks: list[dict[str, Any]]) -> list[Citation]:
+def extract_citations(chunks: list[dict[str, Any]], start_index: int = 1) -> list[Citation]:
     citations: list[Citation] = []
-    for index, chunk in enumerate(chunks, 1):
+    for index, chunk in enumerate(chunks, start_index):
         meta = chunk.get("metadata", {})
         snippet = _build_snippet(str(chunk.get("text", "")))
 

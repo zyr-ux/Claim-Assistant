@@ -49,13 +49,15 @@ def check_policy_node(state: ClaimAssessmentState) -> dict[str, Any]:
         top_k=3,
         source_types=["policy"],
     )
+    existing_citations = list(state.get("citations", []))
+    start_index = len(existing_citations) + 1
     policy_findings = analyze_policy_findings(
         claim=claim,
         policy_check=policy_check,
         rag_chunks=policy_chunks,
+        citation_start_index=start_index,
     )
-    existing_citations = list(state.get("citations", []))
-    for citation in extract_citations(policy_chunks):
+    for citation in extract_citations(policy_chunks, start_index=start_index):
         existing_citations.append(citation.model_dump())
 
     return {
@@ -77,9 +79,14 @@ def retrieve_evidence_node(state: ClaimAssessmentState) -> dict[str, Any]:
         top_k=3,
         source_types=["sop"],
     )
-    evidence_findings = analyze_evidence_findings(claim=claim, rag_chunks=sop_chunks)
     existing_citations = list(state.get("citations", []))
-    for citation in extract_citations(sop_chunks):
+    start_index = len(existing_citations) + 1
+    evidence_findings = analyze_evidence_findings(
+        claim=claim,
+        rag_chunks=sop_chunks,
+        citation_start_index=start_index,
+    )
+    for citation in extract_citations(sop_chunks, start_index=start_index):
         existing_citations.append(citation.model_dump())
 
     return {

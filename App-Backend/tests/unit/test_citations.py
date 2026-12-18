@@ -1,3 +1,7 @@
+from knowledge_hub.agents.assessment_agent.assessment_graph import (
+    analyze_evidence_findings,
+    analyze_policy_findings,
+)
 from knowledge_hub.rag.answer_generator import format_context
 from knowledge_hub.rag.citations import extract_citations
 from knowledge_hub.rag.prompts import build_rag_prompt
@@ -63,3 +67,40 @@ def test_format_context_and_prompt_use_numbered_chunk_citations() -> None:
     assert "[1] [POL-001 | policy | Motor Policy | Section 2 | Page 4]" in context
     assert "Windscreen damage is covered." in context
     assert "chunk number in square brackets (e.g., [1], [2])" in prompt
+
+
+def test_assessment_specialists_use_offset_numbered_citations() -> None:
+    captured_prompts: list[str] = []
+
+    class _StubLLM:
+        def invoke(self, prompt: str) -> str:
+            captured_prompts.append(prompt)
+            return "Finding [4]."
+
+    policy_chunks = [
+        {"text": "Policy chunk", "metadata": {"document_id": "POL-001", "source_type": "policy"}}
+    ]
+    sop_chunks = [
+        {"text": "SOP chunk", "metadata": {"document_id": "SOP-001", "source_type": "sop"}}
+    ]
+
+    analyze_policy_findings(
+        claim={"damage_type": "bumper"},
+        policy_check={"coverage_result": "covered", "policy_type": "comprehensive"},
+        rag_chunks=policy_chunks,
+        llm_client=_StubLLM(),
+        citation_start_index=1,
+    )
+    analyze_evidence_findings(
+        claim={"damage_type": "bumper", "evidence_present": ["photos"], "evidence_missing": []},
+        rag_chunks=sop_chunks,
+        llm_client=_StubLLM(),
+        citation_start_index=4,
+    )
+    offset_citations = extract_citations(sop_chunks, start_index=4)
+
+    assert "[1] [POL-001 | policy | Untitled]" in captured_prompts[0]
+    assert "[4] [SOP-001 | sop | Untitled]" in captured_prompts[1]
+    assert "chunk number in square brackets" in captured_prompts[0]
+    assert "chunk number in square brackets" in captured_prompts[1]
+    assert offset_citations[0].index == 4
