@@ -10,6 +10,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 from typing_extensions import TypedDict
 
+from knowledge_hub.agents.guardrails import apply_output_guardrails, clamp_top_k, sanitize_source_types
 from knowledge_hub.agents.orchestrator_agent.prompts import ORCHESTRATOR_SYSTEM_PROMPT
 from knowledge_hub.agents.react_loop import (
     collect_tool_tracking_updates,
@@ -74,13 +75,12 @@ def _build_role_scoped_search_tool(state: ChatState):
         source_types: list[str] | None = None,
     ) -> dict[str, Any]:
         """Search the KnowledgeHub RAG knowledge base for motor insurance policies, SOPs, and historical claims."""
-        effective_source_types = source_types
-        if effective_source_types is None:
-            effective_source_types = default_source_types
+        safe_top_k = clamp_top_k(top_k)
+        effective_source_types = sanitize_source_types(source_types, default_source_types)
         chunks = hybrid_retrieve(
             query=query,
             role=role,
-            top_k=top_k,
+            top_k=safe_top_k,
             source_types=effective_source_types,
             collection_name=collection_name,
             persist_dir=persist_dir,
@@ -229,6 +229,7 @@ def finalize_chat_node(state: ChatState) -> dict[str, Any]:
     if not chunks and lc_messages:
         chunks, citations = extract_chunks_and_citations_from_messages(lc_messages)
     answer_text, citations = filter_citations_by_answer(answer_text, citations)
+    answer_text = apply_output_guardrails(answer_text, chunks, citations)
 
     new_messages: list[dict[str, str]] = []
     if state.get("session_id"):

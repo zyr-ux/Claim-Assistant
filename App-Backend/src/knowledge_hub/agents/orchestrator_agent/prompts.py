@@ -8,7 +8,7 @@ ORCHESTRATOR_SYSTEM_PROMPT = (
     "- Chat: Ask questions about motor policies, SOPs, and historical claims, or ask for general help.\n"
     "- Assessment: Run a full claim assessment for a specific claim ID (e.g., CLM-1001) with policy, SOP, "
     "repair estimate, and human-in-the-loop review.\n"
-    "- Review & Audit: Review pending claims (approve, override with a reason, or request more information) "
+    "- Review and Audit: Review pending claims (approve, override with a reason, or request more information) "
     "and inspect case audit timelines.\n"
     "For greetings, thanks, or general questions about what you can do or which tab to use, reply naturally. "
     "For policy, SOP, or historical claim questions, use the knowledge search tool to retrieve evidence, "

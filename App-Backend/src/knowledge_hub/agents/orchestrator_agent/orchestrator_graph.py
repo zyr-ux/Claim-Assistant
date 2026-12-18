@@ -11,6 +11,7 @@ from typing_extensions import TypedDict
 from knowledge_hub.agents.assessment_agent.assessment_graph import _DEFAULT_CHECKPOINTER, build_claim_graph
 from knowledge_hub.agents.assessment_agent.state import build_initial_claim_state
 from knowledge_hub.agents.chat_agent.chat_graph import build_chat_graph
+from knowledge_hub.agents.guardrails import validate_user_input
 from knowledge_hub.agents.orchestrator_agent.prompts import ORCHESTRATOR_ROUTING_PROMPT, ORCHESTRATOR_SYSTEM_PROMPT
 from knowledge_hub.config.settings import GEMINI_CHAT_MODEL
 
@@ -35,6 +36,29 @@ class OrchestratorState(TypedDict):
     route: str
     result: dict[str, Any]
     events: Annotated[list[str], operator.add]
+
+
+def input_guardrail_node(state: OrchestratorState) -> dict[str, Any]:
+    prompt = state.get("prompt", "")
+    is_valid, reason = validate_user_input(prompt)
+    if not is_valid:
+        return {
+            "route": "blocked",
+            "result": {
+                "question": prompt,
+                "answer": reason,
+                "citations": [],
+                "retrieved_count": 0,
+            },
+            "events": ["guardrail:input_blocked"],
+        }
+    return {"events": ["guardrail:input_passed"]}
+
+
+def route_after_guardrail(state: OrchestratorState) -> str:
+    if state.get("route") == "blocked":
+        return "blocked"
+    return "route"
 
 
 def _extract_claim_id(text: str) -> str | None:
@@ -157,11 +181,20 @@ def claim_agent_node(state: OrchestratorState) -> dict[str, Any]:
 
 def build_orchestrator_graph(checkpointer: MemorySaver | None = None):
     graph = StateGraph(cast(Any, OrchestratorState))
+    graph.add_node("input_guardrail", input_guardrail_node)
     graph.add_node("route", route_node)
     graph.add_node("chat_agent", chat_agent_node)
     graph.add_node("claim_agent", claim_agent_node)
 
-    graph.add_edge(START, "route")
+    graph.add_edge(START, "input_guardrail")
+    graph.add_conditional_edges(
+        "input_guardrail",
+        route_after_guardrail,
+        {
+            "blocked": END,
+            "route": "route",
+        },
+    )
     graph.add_conditional_edges(
         "route",
         route_after_classify,
