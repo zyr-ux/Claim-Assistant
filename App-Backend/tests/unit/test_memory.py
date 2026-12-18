@@ -3,7 +3,7 @@ from typing import Any
 
 from langgraph.checkpoint.memory import MemorySaver
 
-from knowledge_hub.agents.qa_agent import qa_graph
+from knowledge_hub.agents.chat_agent import chat_graph
 from knowledge_hub.rag.citations import Citation
 from knowledge_hub.repositories.audit_repository import append_audit_event, get_audit_timeline
 from knowledge_hub.repositories.review_repository import create_review_request
@@ -24,10 +24,10 @@ def test_session_memory_isolation(monkeypatch: Any) -> None:
         seen_histories.append(history_text)
         return f"Reply to: {question}", []
 
-    monkeypatch.setattr(qa_graph, "hybrid_retrieve", fake_retrieve)
-    monkeypatch.setattr(qa_graph, "generate_grounded_answer", fake_generate)
+    monkeypatch.setattr(chat_graph, "hybrid_retrieve", fake_retrieve)
+    monkeypatch.setattr(chat_graph, "generate_grounded_answer", fake_generate)
 
-    graph = qa_graph.build_qa_graph(checkpointer=MemorySaver())
+    graph = chat_graph.build_chat_graph(checkpointer=MemorySaver())
 
     graph.invoke(
         {"question": "Hello", "session_id": "sess-1"},

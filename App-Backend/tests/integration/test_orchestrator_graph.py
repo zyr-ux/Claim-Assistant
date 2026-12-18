@@ -22,7 +22,7 @@ def _stub_retrieve(**kwargs: Any) -> list[dict[str, Any]]:
 
 
 def _patch_retrieve(monkeypatch: Any) -> None:
-    monkeypatch.setattr("knowledge_hub.agents.qa_agent.qa_graph.hybrid_retrieve", _stub_retrieve)
+    monkeypatch.setattr("knowledge_hub.agents.chat_agent.chat_graph.hybrid_retrieve", _stub_retrieve)
     monkeypatch.setattr("knowledge_hub.agents.assessment_agent.nodes.hybrid_retrieve", _stub_retrieve)
 
 
@@ -40,7 +40,7 @@ def test_orchestrator_routes_to_claim_agent(monkeypatch: Any, offline_llm: None)
     assert "routed:claim_assessment" in output["events"]
 
 
-def test_orchestrator_routes_to_qa_agent_with_rag_tool(monkeypatch: Any, offline_llm: None) -> None:
+def test_orchestrator_routes_to_chat_agent_with_rag_tool(monkeypatch: Any, offline_llm: None) -> None:
     del offline_llm
     _patch_retrieve(monkeypatch)
     output = run_orchestrator(
@@ -48,11 +48,11 @@ def test_orchestrator_routes_to_qa_agent_with_rag_tool(monkeypatch: Any, offline
         role="claims_officer",
         thread_id="orch-qa-1",
     )
-    assert output["route"] == "qa"
+    assert output["route"] == "chat"
     assert "answer" in output["result"]
     assert output["result"]["retrieved_count"] == 1
     assert len(output["result"]["citations"]) == 1
-    assert "routed:qa" in output["events"]
+    assert "routed:chat" in output["events"]
 
 
 def test_orchestrator_greeting_skips_rag_tool(monkeypatch: Any, offline_llm: None) -> None:
@@ -63,7 +63,7 @@ def test_orchestrator_greeting_skips_rag_tool(monkeypatch: Any, offline_llm: Non
         role="claims_officer",
         thread_id="orch-hi-1",
     )
-    assert output["route"] == "qa"
+    assert output["route"] == "chat"
     assert "Hello" in output["result"]["answer"]
     assert output["result"]["retrieved_count"] == 0
     assert output["result"]["citations"] == []

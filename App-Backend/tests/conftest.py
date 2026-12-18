@@ -42,7 +42,7 @@ class FakeToolCallingLLM:
         lower = last_text.lower()
         if re.search(r"\bclm-\d+\b", lower):
             return AIMessage(content="claim_assessment")
-        return AIMessage(content="qa")
+        return AIMessage(content="chat")
 
     def _handle_chat_turn(self, messages: list[BaseMessage]) -> AIMessage:
         tool_messages: list[ToolMessage] = []
@@ -168,7 +168,7 @@ def offline_llm(monkeypatch: Any) -> None:
         make_fake_chat_model,
     )
     monkeypatch.setattr(
-        "knowledge_hub.agents.qa_agent.qa_graph.ChatGoogleGenerativeAI",
+        "knowledge_hub.agents.chat_agent.chat_graph.ChatGoogleGenerativeAI",
         make_fake_chat_model,
     )
     monkeypatch.setattr(

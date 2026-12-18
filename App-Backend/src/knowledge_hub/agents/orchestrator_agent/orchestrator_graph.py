@@ -10,8 +10,8 @@ from typing_extensions import TypedDict
 
 from knowledge_hub.agents.assessment_agent.assessment_graph import _DEFAULT_CHECKPOINTER, build_claim_graph
 from knowledge_hub.agents.assessment_agent.state import build_initial_claim_state
+from knowledge_hub.agents.chat_agent.chat_graph import build_chat_graph
 from knowledge_hub.agents.orchestrator_agent.prompts import ORCHESTRATOR_ROUTING_PROMPT, ORCHESTRATOR_SYSTEM_PROMPT
-from knowledge_hub.agents.qa_agent.qa_graph import build_qa_graph
 from knowledge_hub.config.settings import GEMINI_CHAT_MODEL
 
 ORCHESTRATOR_PROMPT = ChatPromptTemplate.from_messages(
@@ -71,22 +71,22 @@ def route_node(state: OrchestratorState) -> dict[str, Any]:
             "events": ["routed:claim_assessment"],
         }
     return {
-        "route": "qa",
-        "events": ["routed:qa"],
+        "route": "chat",
+        "events": ["routed:chat"],
     }
 
 
 def route_after_classify(state: OrchestratorState) -> str:
     if state.get("route") == "claim_assessment":
         return "claim_agent"
-    return "qa_agent"
+    return "chat_agent"
 
 
-def qa_agent_node(state: OrchestratorState) -> dict[str, Any]:
-    qa_graph = build_qa_graph()
+def chat_agent_node(state: OrchestratorState) -> dict[str, Any]:
+    chat_graph = build_chat_graph()
     thread_id = state.get("session_id") or state.get("thread_id", "default")
     system_prompt = state.get("system_prompt") or ORCHESTRATOR_SYSTEM_PROMPT
-    qa_result = qa_graph.invoke(
+    chat_result = chat_graph.invoke(
         {
             "question": state["prompt"],
             "role": state.get("role", "claims_officer"),
@@ -109,11 +109,11 @@ def qa_agent_node(state: OrchestratorState) -> dict[str, Any]:
     return {
         "result": {
             "question": state["prompt"],
-            "answer": qa_result.get("answer", ""),
-            "citations": qa_result.get("citations", []),
-            "retrieved_count": qa_result.get("retrieved_count", 0),
+            "answer": chat_result.get("answer", ""),
+            "citations": chat_result.get("citations", []),
+            "retrieved_count": chat_result.get("retrieved_count", 0),
         },
-        "events": ["qa_completed"],
+        "events": ["chat_completed"],
     }
 
 
@@ -158,7 +158,7 @@ def claim_agent_node(state: OrchestratorState) -> dict[str, Any]:
 def build_orchestrator_graph(checkpointer: MemorySaver | None = None):
     graph = StateGraph(cast(Any, OrchestratorState))
     graph.add_node("route", route_node)
-    graph.add_node("qa_agent", qa_agent_node)
+    graph.add_node("chat_agent", chat_agent_node)
     graph.add_node("claim_agent", claim_agent_node)
 
     graph.add_edge(START, "route")
@@ -166,11 +166,11 @@ def build_orchestrator_graph(checkpointer: MemorySaver | None = None):
         "route",
         route_after_classify,
         {
-            "qa_agent": "qa_agent",
+            "chat_agent": "chat_agent",
             "claim_agent": "claim_agent",
         },
     )
-    graph.add_edge("qa_agent", END)
+    graph.add_edge("chat_agent", END)
     graph.add_edge("claim_agent", END)
 
     saver = checkpointer

@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Any
 
-from knowledge_hub.agents.qa_agent.qa_graph import run_qa_graph
+from knowledge_hub.agents.chat_agent.chat_graph import run_chat_graph
 from knowledge_hub.config.settings import CHROMA_COLLECTION_NAME
 
 
@@ -19,7 +19,7 @@ def answer_knowledge_query(
     corpus_chunks: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     del db_path
-    return run_qa_graph(
+    return run_chat_graph(
         question=question,
         role=role,
         top_k=top_k,

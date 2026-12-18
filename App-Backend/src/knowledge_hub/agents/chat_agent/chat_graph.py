@@ -21,11 +21,11 @@ from knowledge_hub.rag.answer_generator import extract_text_content, format_cont
 from knowledge_hub.rag.citations import filter_citations_by_answer
 from knowledge_hub.retrieval.retriever import hybrid_retrieve
 
-_DEFAULT_QA_CHECKPOINTER = MemorySaver()
+_DEFAULT_CHAT_CHECKPOINTER = MemorySaver()
 _DEFAULT_GENERATE_GROUNDED_ANSWER = generate_grounded_answer
 
 
-class QAState(TypedDict):
+class ChatState(TypedDict):
     question: str
     role: str
     top_k: int
@@ -57,7 +57,7 @@ def _format_history(messages: list[dict[str, str]]) -> str:
     return "\n".join(lines)
 
 
-def _build_role_scoped_search_tool(state: QAState):
+def _build_role_scoped_search_tool(state: ChatState):
     role = state.get("role", "claims_officer")
     default_top_k = state.get("top_k", 5)
     default_source_types = state.get("source_types")
@@ -104,7 +104,7 @@ def _build_role_scoped_search_tool(state: QAState):
     return tool_search_knowledge
 
 
-def prepare_chat_node(state: QAState) -> dict[str, Any]:
+def prepare_chat_node(state: ChatState) -> dict[str, Any]:
     past_messages: list[dict[str, str]] = []
     if state.get("session_id"):
         past_messages = state.get("messages", [])
@@ -129,7 +129,7 @@ def prepare_chat_node(state: QAState) -> dict[str, Any]:
     }
 
 
-def chat_agent_node(state: QAState) -> dict[str, Any]:
+def chat_agent_node(state: ChatState) -> dict[str, Any]:
     if generate_grounded_answer is not _DEFAULT_GENERATE_GROUNDED_ANSWER:
         chunks = hybrid_retrieve(
             query=state["question"],
@@ -170,7 +170,7 @@ def chat_agent_node(state: QAState) -> dict[str, Any]:
     return {"lc_messages": updated_messages}
 
 
-def chat_tools_node(state: QAState) -> dict[str, Any]:
+def chat_tools_node(state: ChatState) -> dict[str, Any]:
     search_tool = _build_role_scoped_search_tool(state)
     tool_node = ToolNode([search_tool])
     current_messages = list(state.get("lc_messages", []))
@@ -188,7 +188,7 @@ def chat_tools_node(state: QAState) -> dict[str, Any]:
     return tracking
 
 
-def route_chat_tools(state: QAState) -> str:
+def route_chat_tools(state: ChatState) -> str:
     return should_continue_tools(
         {
             "messages": state.get("lc_messages", []),
@@ -201,7 +201,7 @@ def route_chat_tools(state: QAState) -> str:
     )
 
 
-def force_finalize_chat_node(state: QAState) -> dict[str, Any]:
+def force_finalize_chat_node(state: ChatState) -> dict[str, Any]:
     llm = state.get("llm_client")
     if llm is None:
         llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
@@ -217,7 +217,7 @@ def force_finalize_chat_node(state: QAState) -> dict[str, Any]:
     return {"lc_messages": messages}
 
 
-def finalize_chat_node(state: QAState) -> dict[str, Any]:
+def finalize_chat_node(state: ChatState) -> dict[str, Any]:
     lc_messages = state.get("lc_messages", [])
     answer_text = state.get("answer", "")
     if not answer_text and lc_messages:
@@ -246,8 +246,8 @@ def finalize_chat_node(state: QAState) -> dict[str, Any]:
     }
 
 
-def build_qa_graph(checkpointer: Any = None):
-    graph = StateGraph(cast(Any, QAState))
+def build_chat_graph(checkpointer: Any = None):
+    graph = StateGraph(cast(Any, ChatState))
     graph.add_node("prepare_chat", prepare_chat_node)
     graph.add_node("chat_agent", chat_agent_node)
     graph.add_node("chat_tools", chat_tools_node)
@@ -268,10 +268,10 @@ def build_qa_graph(checkpointer: Any = None):
     graph.add_edge("chat_tools", "chat_agent")
     graph.add_edge("force_finalize", "finalize_chat")
     graph.add_edge("finalize_chat", END)
-    return graph.compile(checkpointer=checkpointer or _DEFAULT_QA_CHECKPOINTER)
+    return graph.compile(checkpointer=checkpointer or _DEFAULT_CHAT_CHECKPOINTER)
 
 
-def run_qa_graph(
+def run_chat_graph(
     question: str,
     role: str = "claims_officer",
     top_k: int = 5,
@@ -284,7 +284,7 @@ def run_qa_graph(
     corpus_chunks: list[dict[str, Any]] | None = None,
     system_prompt: str | None = None,
 ) -> dict[str, Any]:
-    compiled = build_qa_graph()
+    compiled = build_chat_graph()
     thread_id = session_id or "default"
     effective_prompt = system_prompt or ORCHESTRATOR_SYSTEM_PROMPT
     result = compiled.invoke(

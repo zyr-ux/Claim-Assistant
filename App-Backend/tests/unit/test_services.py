@@ -72,7 +72,7 @@ def test_query_knowledge_base_validation_and_abstain(monkeypatch: Any, offline_l
         del kwargs
         return []
 
-    monkeypatch.setattr("knowledge_hub.agents.qa_agent.qa_graph.hybrid_retrieve", _empty_retrieve)
+    monkeypatch.setattr("knowledge_hub.agents.chat_agent.chat_graph.hybrid_retrieve", _empty_retrieve)
     abstain = query_knowledge_base("What is covered?")
     assert abstain["ok"] is True
     assert "Insufficient evidence" in abstain["answer"]
