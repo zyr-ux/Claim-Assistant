@@ -4,6 +4,20 @@
 
 KnowledgeHub is an internal **Motor Claims Resolution Assistant** for **Northstar Assurance**. It combines grounded hybrid RAG over synthetic policies, SOPs, and historical claims, deterministic Python business tools, a multi-agent LangGraph workflow with human-in-the-loop (HITL) review, in-memory caching, observability, and a FastAPI service layer. It operates strictly as decision support and never autonomously approves, rejects, or settles a claim.
 
+```mermaid
+flowchart TD
+    Req["User / FastAPI Request (prompt, role, session_id, claim_id)"] --> Guard["Input Guardrail (length & injection check)"]
+    Guard --> Orch["Orchestrator Agent (System Prompt & Structured Routing)"]
+
+    Orch -->|"general chat / greetings / policy & SOP Q&A"| Chat["Chat Sub-Agent: chat_agent (System Prompt + bind_tools)"]
+    Orch -->|"claim assessment / CLM-XXXX"| Assess["Assessment Sub-Agent: assessment_agent (System Prompt + bind_tools)"]
+
+    Chat -->|"Decides if/when to call tool (no tool for 'hi', RAG for policy/SOP)"| ChatTools["tool_search_knowledge (Hybrid RAG) + Citation Filter"]
+
+    Assess -->|"ToolNode loop + guards (max_steps, errors, duplicates)"| AssessTools["tool_get_claim_details / tool_lookup_policy_coverage / tool_calculate_repair_estimate / tool_search_knowledge"]
+    Assess -->|"when assessment ready"| HITL["human_review (LangGraph interrupt) -> SQLite Reviews & Audit"]
+```
+
 ---
 
 ## 2. Package & Module Layout ([App-Backend/src/knowledge_hub/](./src/knowledge_hub/))
@@ -11,13 +25,13 @@ KnowledgeHub is an internal **Motor Claims Resolution Assistant** for **Northsta
 | Module | Responsibility | Key Files |
 |---|---|---|
 | [`config/`](./src/knowledge_hub/config/) | Settings, root `.env` loading, SQLite/Chroma connections, structured logging | [`settings.py`](./src/knowledge_hub/config/settings.py), [`database.py`](./src/knowledge_hub/config/database.py), [`logging_config.py`](./src/knowledge_hub/config/logging_config.py) |
-| [`schemas/`](./src/knowledge_hub/schemas/) | Pydantic models for API, claims, documents, tools, assessment, and reviews | [`api.py`](./src/knowledge_hub/schemas/api.py), [`assessment.py`](./src/knowledge_hub/schemas/assessment.py), [`claims.py`](./src/knowledge_hub/schemas/claims.py), [`documents.py`](./src/knowledge_hub/schemas/documents.py), [`review.py`](./src/knowledge_hub/schemas/review.py), [`tools.py`](./src/knowledge_hub/schemas/tools.py) |
+| [`schemas/`](./src/knowledge_hub/schemas/) | Pydantic models for API, agents, claims, documents, tools, assessment, and reviews | [`api.py`](./src/knowledge_hub/schemas/api.py), [`agents.py`](./src/knowledge_hub/schemas/agents.py), [`assessment.py`](./src/knowledge_hub/schemas/assessment.py), [`claims.py`](./src/knowledge_hub/schemas/claims.py), [`documents.py`](./src/knowledge_hub/schemas/documents.py), [`review.py`](./src/knowledge_hub/schemas/review.py), [`tools.py`](./src/knowledge_hub/schemas/tools.py) |
 | [`ingestion/`](./src/knowledge_hub/ingestion/) | PDF/TXT loading, text normalisation, metadata validation, chunking, Chroma indexing | [`loaders.py`](./src/knowledge_hub/ingestion/loaders.py), [`normalizer.py`](./src/knowledge_hub/ingestion/normalizer.py), [`metadata.py`](./src/knowledge_hub/ingestion/metadata.py), [`chunking.py`](./src/knowledge_hub/ingestion/chunking.py), [`indexer.py`](./src/knowledge_hub/ingestion/indexer.py) |
 | [`retrieval/`](./src/knowledge_hub/retrieval/) | Hybrid retrieval (Dense + BM25 + RRF `k=60`) and fail-closed role metadata filtering | [`dense.py`](./src/knowledge_hub/retrieval/dense.py), [`lexical.py`](./src/knowledge_hub/retrieval/lexical.py), [`fusion.py`](./src/knowledge_hub/retrieval/fusion.py), [`filters.py`](./src/knowledge_hub/retrieval/filters.py), [`retriever.py`](./src/knowledge_hub/retrieval/retriever.py) |
 | [`cache/`](./src/knowledge_hub/cache/) | Lightweight in-memory retrieval caching | [`retrieval_cache.py`](./src/knowledge_hub/cache/retrieval_cache.py) |
 | [`rag/`](./src/knowledge_hub/rag/) | Grounded prompts, citation extraction, Gemini answer generation, RAG chain | [`prompts.py`](./src/knowledge_hub/rag/prompts.py), [`citations.py`](./src/knowledge_hub/rag/citations.py), [`answer_generator.py`](./src/knowledge_hub/rag/answer_generator.py), [`chain.py`](./src/knowledge_hub/rag/chain.py) |
 | [`tools/`](./src/knowledge_hub/tools/) | Deterministic claim, policy coverage, repair estimate, and knowledge tools + tool nodes | [`claims.py`](./src/knowledge_hub/tools/claims.py), [`policy.py`](./src/knowledge_hub/tools/policy.py), [`estimates.py`](./src/knowledge_hub/tools/estimates.py), [`knowledge.py`](./src/knowledge_hub/tools/knowledge.py), [`tool_nodes.py`](./src/knowledge_hub/tools/tool_nodes.py) |
-| [`agents/`](./src/knowledge_hub/agents/) | LangGraph Chat, claim assessment (HITL), orchestrator graphs, and ADK benchmark | [`chat_agent/`](./src/knowledge_hub/agents/chat_agent/), [`assessment_agent/`](./src/knowledge_hub/agents/assessment_agent/), [`orchestrator_agent/`](./src/knowledge_hub/agents/orchestrator_agent/), [`adk_benchmark.py`](./src/knowledge_hub/agents/adk_benchmark.py) |
+| [`agents/`](./src/knowledge_hub/agents/) | Non-deterministic LangGraph orchestrator, chat & assessment ReAct sub-agents, guardrails, and ADK benchmark | [`guardrails.py`](./src/knowledge_hub/agents/guardrails.py), [`react_loop.py`](./src/knowledge_hub/agents/react_loop.py), [`chat_agent/`](./src/knowledge_hub/agents/chat_agent/), [`assessment_agent/`](./src/knowledge_hub/agents/assessment_agent/), [`orchestrator_agent/`](./src/knowledge_hub/agents/orchestrator_agent/), [`adk_benchmark.py`](./src/knowledge_hub/agents/adk_benchmark.py) |
 | [`services/`](./src/knowledge_hub/services/) | Application service wrappers mediating API routes, graphs, and repositories | [`knowledge_service.py`](./src/knowledge_hub/services/knowledge_service.py), [`claim_service.py`](./src/knowledge_hub/services/claim_service.py), [`review_service.py`](./src/knowledge_hub/services/review_service.py) |
 | [`repositories/`](./src/knowledge_hub/repositories/) | JSON seed-data readers and SQLite persistence for reviews and audit events | [`claims_repository.py`](./src/knowledge_hub/repositories/claims_repository.py), [`policies_repository.py`](./src/knowledge_hub/repositories/policies_repository.py), [`review_repository.py`](./src/knowledge_hub/repositories/review_repository.py), [`audit_repository.py`](./src/knowledge_hub/repositories/audit_repository.py) |
 | [`observability/`](./src/knowledge_hub/observability/) | Retry/latency tracing, audit logging helpers, and NDJSON progress events | [`tracing.py`](./src/knowledge_hub/observability/tracing.py), [`audit.py`](./src/knowledge_hub/observability/audit.py), [`progress_events.py`](./src/knowledge_hub/observability/progress_events.py) |
@@ -54,28 +68,25 @@ KnowledgeHub is an internal **Motor Claims Resolution Assistant** for **Northsta
    - Combines dense vector similarity ([`dense.py`](./src/knowledge_hub/retrieval/dense.py)) and BM25 lexical search ([`lexical.py`](./src/knowledge_hub/retrieval/lexical.py)).
    - Merges ranked candidates with Reciprocal Rank Fusion ([`fusion.py`](./src/knowledge_hub/retrieval/fusion.py), `k=60`) and enforces fail-closed role-based metadata filtering ([`filters.py`](./src/knowledge_hub/retrieval/filters.py)).
 3. **In-Memory Caching ([`cache/`](./src/knowledge_hub/cache/))**: Caches retrieval outputs in memory via [`retrieval_cache.py`](./src/knowledge_hub/cache/retrieval_cache.py).
-4. **Grounded Generation ([`rag/`](./src/knowledge_hub/rag/))**: Generates answers strictly from retrieved context via Gemini ([`answer_generator.py`](./src/knowledge_hub/rag/answer_generator.py)), extracts structured citations ([`citations.py`](./src/knowledge_hub/rag/citations.py)), and abstains when evidence is insufficient.
+4. **Grounded Generation ([`rag/`](./src/knowledge_hub/rag/))**: Generates answers strictly from retrieved context via Gemini ([`answer_generator.py`](./src/knowledge_hub/rag/answer_generator.py)), extracts structured citations ([`citations.py`](./src/knowledge_hub/rag/citations.py)), filters out unused chunks and renumbers inline `[1]`, `[2]` references sequentially (`filter_citations_by_answer`), and abstains when evidence is insufficient.
 
 ---
 
 ## 5. Multi-Agent Orchestration & Human-in-the-Loop ([`agents/`](./src/knowledge_hub/agents/))
 
-```mermaid
-flowchart LR
-    API["FastAPI Routes / Services"] --> Orch["Orchestrator Graph"]
-    Orch -->|Policy / SOP / Chat| Chat["Chat Graph (Hybrid RAG + Citations)"]
-    Orch -->|Claim Case| Assess["Assessment Graph (ClaimAssessmentState)"]
-    Assess --> Tools["Deterministic Tools (claims, policy, estimates, knowledge)"]
-    Assess -->|HITL Checkpoint| Review["Review Flow & SQLite review_requests"]
-    Review -->|Reviewer Decision| Audit["SQLite audit_events"]
-```
-
-- **Orchestrator ([`orchestrator_graph.py`](./src/knowledge_hub/agents/orchestrator_agent/orchestrator_graph.py))**: Routes incoming requests between knowledge chat ([`chat_graph.py`](./src/knowledge_hub/agents/chat_agent/chat_graph.py)) and claim assessment ([`assessment_graph.py`](./src/knowledge_hub/agents/assessment_agent/assessment_graph.py)).
-- **Chat Agent ([`chat_graph.py`](./src/knowledge_hub/agents/chat_agent/chat_graph.py))**: Executes hybrid RAG retrieval and grounded answer generation with citations.
-- **Assessment Agent ([`assessment_agent/`](./src/knowledge_hub/agents/assessment_agent/))**:
-  - **Graph Flow**: `load_claim_node` → `route_after_load` → `check_policy_node` → `retrieve_evidence_node` → `calculate_estimate_node` → `prepare_assessment_node` → `route_after_assessment` → `human_review_node` ([`nodes.py`](./src/knowledge_hub/agents/assessment_agent/nodes.py), [`routing.py`](./src/knowledge_hub/agents/assessment_agent/routing.py)), bounded by `max_steps` in `ClaimAssessmentState` ([`state.py`](./src/knowledge_hub/agents/assessment_agent/state.py)) with `MemorySaver` keyed by `thread_id`.
-  - **Specialist Stages ([`assessment_graph.py`](./src/knowledge_hub/agents/assessment_agent/assessment_graph.py))**: `analyze_policy_findings` and `analyze_evidence_findings` synthesize grounded specialist notes from retrieved chunks, and `coordinate_assessment` sets the recommendation (`ready_for_human_review`, `needs_information`, or `needs_review`) before HITL handoff ([`review_flow.py`](./src/knowledge_hub/agents/assessment_agent/review_flow.py)).
-- **Deterministic Tools ([`tools/`](./src/knowledge_hub/tools/))**: Pydantic-typed tools (`get_claim_details`, `lookup_policy_coverage`, `calculate_repair_estimate`, knowledge search) with Gemini function-calling integration ([`tool_nodes.py`](./src/knowledge_hub/tools/tool_nodes.py)).
+- **Orchestrator ([`orchestrator_graph.py`](./src/knowledge_hub/agents/orchestrator_agent/orchestrator_graph.py), [`prompts.py`](./src/knowledge_hub/agents/orchestrator_agent/prompts.py))**:
+  - Owns `ORCHESTRATOR_SYSTEM_PROMPT` and `ORCHESTRATOR_ROUTING_PROMPT`, passing the shared persona and grounding rules down to both sub-agents.
+  - Runs `input_guardrail_node` first, then `route_node` (fast-paths explicit `claim_id` or `CLM-\d+` regex matches, otherwise invokes Gemini with `with_structured_output(RouteDecision, method="json_schema")` from [`schemas/agents.py`](./src/knowledge_hub/schemas/agents.py)).
+- **Guardrails & Shared ReAct Loop ([`guardrails.py`](./src/knowledge_hub/agents/guardrails.py), [`react_loop.py`](./src/knowledge_hub/agents/react_loop.py))**:
+  - `guardrails.py` enforces prompt-injection & length validation (`MAX_PROMPT_LENGTH = 4000`), clamps `top_k` (`1..10`), sanitizes `source_types`, abstains when retrieved chunks lack citations (`enforce_grounding_guardrail`), and redacts API keys/PII (`redact_sensitive_output`).
+  - `react_loop.py` tracks `step_count`, `consecutive_tool_errors` (forces finalization at `>= 2`), and `seen_tool_calls` (prevents duplicate tool-call loops), and extracts deduplicated RAG chunks/citations from `ToolMessage` payloads.
+- **Chat Sub-Agent ([`chat_graph.py`](./src/knowledge_hub/agents/chat_agent/chat_graph.py))**:
+  - Non-deterministic ReAct loop (`prepare_chat` → `chat_agent` ↔ `chat_tools` → `force_finalize` / `finalize_chat`) with `MemorySaver` session history.
+  - Binds `tool_search_knowledge` with `role`, `collection_name`, and default retrieval settings from trusted state so the LLM cannot override access control; skips retrieval for greetings/general chat and filters/renumbers used citations on finalization.
+- **Assessment Sub-Agent ([`assessment_agent/`](./src/knowledge_hub/agents/assessment_agent/))**:
+  - Non-deterministic ReAct loop (`prepare_assessment_chat` → `assessment_agent` ↔ `assessment_tools` → `force_finalize` / `finalize_assessment` → `route_after_assessment` → `human_review`) bounded by `max_steps=10` in `ClaimAssessmentState` ([`state.py`](./src/knowledge_hub/agents/assessment_agent/state.py)) with `MemorySaver` keyed by `thread_id`.
+  - Binds four tools (`tool_get_claim_details`, `tool_lookup_policy_coverage`, `tool_calculate_repair_estimate`, and role-scoped `tool_search_knowledge`), computes the final recommendation (`ready_for_human_review`, `needs_information`, `needs_review`, or `claim_not_found`), and pauses at `human_review_node` via LangGraph `interrupt` ([`nodes.py`](./src/knowledge_hub/agents/assessment_agent/nodes.py), [`routing.py`](./src/knowledge_hub/agents/assessment_agent/routing.py), [`review_flow.py`](./src/knowledge_hub/agents/assessment_agent/review_flow.py)).
+- **Deterministic Tools ([`tools/`](./src/knowledge_hub/tools/))**: Pydantic-typed tools (`get_claim_details`, `lookup_policy_coverage`, `calculate_repair_estimate`, knowledge search) with LangChain `@tool` wrappers ([`tool_nodes.py`](./src/knowledge_hub/tools/tool_nodes.py)).
 - **ADK Benchmark ([`adk_benchmark.py`](./src/knowledge_hub/agents/adk_benchmark.py))**: Focused `google-adk` benchmark alongside the primary LangGraph workflows.
 
 ---
@@ -117,7 +128,7 @@ For workflow transparency, [`observability/progress_events.py`](./src/knowledge_
 
 Tests under [`tests/`](./tests/) are split into three layers:
 
-1. **Unit ([`tests/unit/`](./tests/unit/))** — Fast, offline checks for caching, chunking, role filters, `MemorySaver` isolation, deterministic tools, services, observability, and the ADK benchmark.
+1. **Unit ([`tests/unit/`](./tests/unit/))** — Fast, offline checks for caching, chunking, citation filtering/renumbering, role filters, input/output guardrails, `MemorySaver` isolation, deterministic tools, services, observability, and the ADK benchmark.
 2. **Integration ([`tests/integration/`](./tests/integration/))** — End-to-end wiring across ChromaDB retrieval, LangGraph claim/orchestrator workflows, HITL review persistence, and FastAPI routes/streaming ([`test_rag_api.py`](./tests/integration/test_rag_api.py)).
 3. **Evaluation ([`tests/evaluation/`](./tests/evaluation/))** — Automated quality benchmarks for retrieval, grounded answers/abstention, and full claim workflows against [`data/evaluation/`](./data/evaluation/).
 

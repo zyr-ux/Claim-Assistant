@@ -1,6 +1,15 @@
 # KnowledgeHub Backend
 
-FastAPI API and agentic RAG backend for **KnowledgeHub** (Northstar Assurance). For module design and internals, see [ARCHITECTURE.md](./ARCHITECTURE.md).
+FastAPI API and agentic RAG backend for **KnowledgeHub** (Northstar Assurance). For detailed module design, Mermaid diagrams, and API/storage internals, see [ARCHITECTURE.md](./ARCHITECTURE.md).
+
+## Overview
+
+KnowledgeHub's backend is a FastAPI-powered decision-support service for motor insurance claims that combines grounded hybrid RAG, deterministic business tools, and a non-deterministic LangGraph multi-agent workflow:
+
+- **FastAPI Service Layer**: Exposes REST and NDJSON streaming endpoints for document ingestion, knowledge Q&A, claim assessments, human reviews, and case audit timelines, with request tracing and role-based header validation.
+- **Orchestration & Sub-Agents**: An orchestrator validates incoming prompts with input guardrails and routes requests (via explicit claim IDs or structured LLM routing) to either a **Chat sub-agent** (for greetings, general help, and policy/SOP Q&A) or an **Assessment sub-agent** (for end-to-end claim evaluation).
+- **Grounded Hybrid RAG & Tools**: Both sub-agents run in a bounded ReAct tool loop (`tool_search_knowledge` backed by ChromaDB + BM25 + RRF fusion with role-based access filtering, plus deterministic claim, policy coverage, and repair-estimate tools) and filter/renumber citations so only referenced sources are returned.
+- **Human-in-the-Loop & Persistence**: Claim assessments pause at a LangGraph `interrupt` checkpoint for human review, with review requests and append-only audit events persisted in SQLite (`storage/knowledgehub.db`).
 
 ## Prerequisites
 
@@ -31,6 +40,7 @@ Or run via Docker Compose from the repo root (`docker compose up --build`), whic
 - **Force re-ingestion**: `uv run python App-Backend/scripts/ingest_all.py` (or `POST /documents/ingest`)
 - **Run unit tests**: `uv run pytest App-Backend/tests/unit`
 - **Run integration tests** *(requires `GEMINI_API_KEY`)*: `uv run pytest App-Backend/tests/integration`
+- **Run evaluation benchmarks** *(requires `GEMINI_API_KEY`)*: `uv run pytest App-Backend/tests/evaluation`
 - **Lint & type-check**:
   ```powershell
   uv run ruff check App-Backend/src App-Backend/tests
