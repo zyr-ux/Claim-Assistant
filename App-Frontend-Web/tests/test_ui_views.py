@@ -394,11 +394,11 @@ def test_format_inline_citations_replaces_numbered_markers_and_escapes_html() ->
     ]
     text = "Rule [1] and collision [2] and unknown [9]."
 
-    formatted, has_inline = format_inline_citations(text, citations)
+    formatted, has_inline = format_inline_citations(text, citations, message_key="m1")
 
     assert has_inline is True
-    assert '<sup class="kh-cite-sup">[1]</sup>' in formatted
-    assert '<sup class="kh-cite-sup">[2]</sup>' in formatted
+    assert 'href="#kh-cite-m1-1" data-cite-target="kh-cite-m1-1">[1]</a></sup>' in formatted
+    assert 'href="#kh-cite-m1-2" data-cite-target="kh-cite-m1-2">[2]</a></sup>' in formatted
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in formatted
     assert "[9]" in formatted
 
@@ -464,8 +464,12 @@ def test_chat_view_renders_inline_superscript_citations(tmp_path: Path, monkeypa
         at = AppTest.from_file(APP_PATH, default_timeout=10).run()
         at.sidebar.button(key=f"open_{thread_id}").click().run()
         assert not at.exception
-        found_sup = False
+        found_inline_sup = False
+        found_detail_sup = False
         for md in at.markdown:
-            if '<sup class="kh-cite-sup">[1]</sup>' in md.value:
-                found_sup = True
-        assert found_sup
+            if 'class="kh-cite-link"' in md.value and "[1]</a></sup>" in md.value:
+                found_inline_sup = True
+            if 'class="kh-cite-ref"' in md.value and '<sup class="kh-cite-sup">[1]</sup>' in md.value:
+                found_detail_sup = True
+        assert found_inline_sup
+        assert found_detail_sup

@@ -114,10 +114,11 @@ def _render_empty_chat(placeholder_text: str) -> str | None:
 def _render_chat_history(messages: list[dict[str, Any]]) -> None:
     st.subheader("Chat about policies and claims")
     inject_citation_styles()
-    for msg in messages:
+    for msg_index, msg in enumerate(messages):
         sender = str(msg["sender"])
         content = str(msg["content"])
         payload = msg.get("payload", {})
+        message_key = str(msg.get("message_id") or msg_index)
         with st.chat_message(sender):
             if payload.get("is_error"):
                 st.error(content)
@@ -125,9 +126,9 @@ def _render_chat_history(messages: list[dict[str, Any]]) -> None:
                 if "insufficient evidence" in content.lower():
                     st.warning("Abstained — insufficient grounded evidence for your role/filter.")
                 citations = payload.get("citations", [])
-                formatted_content, has_inline = format_inline_citations(content, citations)
+                formatted_content, has_inline = format_inline_citations(content, citations, message_key=message_key)
                 st.markdown(formatted_content, unsafe_allow_html=has_inline)
-                render_citations(citations)
+                render_citations(citations, message_key=message_key)
             else:
                 st.markdown(content)
 
