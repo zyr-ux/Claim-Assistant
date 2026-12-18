@@ -1,8 +1,10 @@
+import threading
+import time
 from typing import Any
 
 import streamlit as st
 
-from knowledge_hub_web.api_client import query_knowledge
+from knowledge_hub_web.api_client import stream_knowledge_query
 from knowledge_hub_web.cache import get_chat_executor
 from knowledge_hub_web.components.citations import (
     format_inline_citations,
@@ -30,6 +32,102 @@ def _resolve_future_result(future: Any) -> dict[str, Any]:
         }
 
 
+def _run_streaming_chat_job(
+    question: str,
+    role: str,
+    session_id: str,
+    source_types: list[str],
+    top_k: int,
+    steps: list[dict[str, str]],
+    steps_lock: threading.Lock,
+    started_at: float,
+) -> dict[str, Any]:
+    final_response: dict[str, Any] | None = None
+    for event in stream_knowledge_query(
+        question=question,
+        role=role,
+        session_id=session_id,
+        source_types=source_types,
+        top_k=top_k,
+    ):
+        event_name = str(event.get("event", ""))
+        if event_name in ("step", "tool_call", "tool_result"):
+            step_entry = {
+                "label": str(event.get("label", event_name)),
+                "detail": str(event.get("detail", "")),
+            }
+            with steps_lock:
+                steps.append(step_entry)
+        elif event_name == "failed":
+            elapsed = max(1, round(time.monotonic() - started_at))
+            with steps_lock:
+                recorded_steps = list(steps)
+            return {
+                "ok": False,
+                "error_code": event.get("error_code", "ERROR"),
+                "message": event.get("error", "Query failed"),
+                "correlation_id": event.get("correlation_id", ""),
+                "steps": recorded_steps,
+                "seconds": elapsed,
+            }
+        elif event_name == "completed":
+            elapsed = max(1, round(time.monotonic() - started_at))
+            with steps_lock:
+                recorded_steps = list(steps)
+            final_response = {
+                "ok": True,
+                "answer": event.get("answer", ""),
+                "citations": event.get("citations", []),
+                "retrieved_count": event.get("retrieved_count", 0),
+                "correlation_id": event.get("correlation_id", ""),
+                "steps": recorded_steps,
+                "seconds": elapsed,
+            }
+
+    if final_response is not None:
+        return final_response
+
+    elapsed = max(1, round(time.monotonic() - started_at))
+    with steps_lock:
+        recorded_steps = list(steps)
+    return {
+        "ok": False,
+        "error_code": "STREAM_ERROR",
+        "message": "Response stream ended before completion.",
+        "steps": recorded_steps,
+        "seconds": elapsed,
+    }
+
+
+def _render_thinking_steps(
+    steps: list[dict[str, str]],
+    is_running: bool,
+    seconds: int = 0,
+) -> None:
+    if is_running:
+        thinking = st.status(":shimmer[Thinking]", type="compact", expanded=True)
+        for idx, step in enumerate(steps):
+            step_state = "complete"
+            if idx == len(steps) - 1:
+                step_state = "running"
+            step_box = thinking.status(step["label"], type="step", state=step_state)
+            if step.get("detail"):
+                step_box.markdown(step["detail"])
+        return
+
+    if not steps:
+        return
+
+    unit = "seconds"
+    if seconds == 1:
+        unit = "second"
+    thinking = st.status(f"Thought for {seconds} {unit}", type="compact", state="complete", expanded=False)
+    for step in steps:
+        step_box = thinking.status(step["label"], type="step", state="complete")
+        if step.get("detail"):
+            step_box.markdown(step["detail"])
+
+
 def _persist_chat_job_result(thread_id: str, job: dict[str, Any], response: dict[str, Any]) -> None:
     record_correlation_id(response)
     if not response.get("ok"):
@@ -39,7 +137,11 @@ def _persist_chat_job_result(thread_id: str, job: dict[str, Any], response: dict
             thread_id=thread_id,
             sender="assistant",
             content=f"{err_code}: {err_msg}",
-            payload={"is_error": True},
+            payload={
+                "is_error": True,
+                "steps": response.get("steps", []),
+                "seconds": response.get("seconds", 0),
+            },
         )
         return
 
@@ -59,6 +161,8 @@ def _persist_chat_job_result(thread_id: str, job: dict[str, Any], response: dict
             "citations": citations,
             "applied_filters": applied_filters,
             "retrieved_count": response.get("retrieved_count", 0),
+            "steps": response.get("steps", []),
+            "seconds": response.get("seconds", 0),
         },
     )
 
@@ -80,19 +184,10 @@ def _poll_pending_chat(thread_id: str) -> None:
 
     future = job["future"]
     if not future.done():
+        with job["steps_lock"]:
+            current_steps = list(job["steps"])
         with st.chat_message("assistant"):
-            st.markdown(
-                """
-                <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;
-                            border-radius:8px;background-color:rgba(28,131,225,0.12);color:#90caf9;">
-                    <div style="width:16px;height:16px;border:2px solid #90caf9;border-top-color:transparent;
-                                border-radius:50%;animation:kh-spin 0.8s linear infinite;"></div>
-                    <span>Searching KnowledgeHub...</span>
-                </div>
-                <style>@keyframes kh-spin{to{transform:rotate(360deg);}}</style>
-                """,
-                unsafe_allow_html=True,
-            )
+            _render_thinking_steps(current_steps, is_running=True)
         return
 
     pending_jobs.pop(thread_id, None)
@@ -121,8 +216,18 @@ def _render_chat_history(messages: list[dict[str, Any]]) -> None:
         message_key = str(msg.get("message_id") or msg_index)
         with st.chat_message(sender):
             if payload.get("is_error"):
+                _render_thinking_steps(
+                    payload.get("steps", []),
+                    is_running=False,
+                    seconds=int(payload.get("seconds", 0)),
+                )
                 st.error(content)
             elif sender == "assistant":
+                _render_thinking_steps(
+                    payload.get("steps", []),
+                    is_running=False,
+                    seconds=int(payload.get("seconds", 0)),
+                )
                 if "insufficient evidence" in content.lower():
                     st.warning("Abstained — insufficient grounded evidence for your role/filter.")
                 citations = payload.get("citations", [])
@@ -152,18 +257,26 @@ def _handle_chat_prompt(prompt: str, thread: dict[str, Any], role: str) -> None:
 
     append_thread_message(thread_id=thread_id, sender="user", content=prompt)
 
+    steps: list[dict[str, str]] = []
+    steps_lock = threading.Lock()
+    started_at = time.monotonic()
     future = get_chat_executor().submit(
-        query_knowledge,
+        _run_streaming_chat_job,
         question=prompt,
         role=role,
         session_id=thread_id,
         source_types=selected_sources,
         top_k=top_k,
+        steps=steps,
+        steps_lock=steps_lock,
+        started_at=started_at,
     )
     if "pending_chat_jobs" not in st.session_state:
         st.session_state["pending_chat_jobs"] = {}
     st.session_state["pending_chat_jobs"][thread_id] = {
         "future": future,
+        "steps": steps,
+        "steps_lock": steps_lock,
         "role": role,
         "allowed_levels": allowed_levels,
         "selected_sources": selected_sources,

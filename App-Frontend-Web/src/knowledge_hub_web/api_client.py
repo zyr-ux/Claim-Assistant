@@ -116,34 +116,6 @@ def ingest_documents(
     )
 
 
-def query_knowledge(
-    question: str,
-    role: str,
-    session_id: str | None = None,
-    source_types: list[str] | None = None,
-    top_k: int = 5,
-    base_url: str = API_BASE_URL,
-    timeout: float = 60.0,
-) -> dict[str, Any]:
-    payload: dict[str, Any] = {
-        "question": question,
-        "top_k": top_k,
-    }
-    if source_types:
-        payload["source_types"] = source_types
-    if session_id is not None and session_id.strip():
-        payload["session_id"] = session_id.strip()
-
-    return _request(
-        "POST",
-        "/knowledge/query",
-        base_url=base_url,
-        timeout=timeout,
-        headers=_build_headers(role, session_id=session_id),
-        json_payload=payload,
-    )
-
-
 def list_claims(role: str, base_url: str = API_BASE_URL, timeout: float = 15.0) -> dict[str, Any]:
     return _request("GET", "/claims", base_url=base_url, timeout=timeout, headers=_build_headers(role))
 
@@ -159,28 +131,17 @@ def get_claim(claim_id: str, role: str, base_url: str = API_BASE_URL, timeout: f
     )
 
 
-def stream_preliminary_assessment(
-    claim_id: str,
-    thread_id: str,
-    role: str,
-    max_steps: int = 10,
-    base_url: str = API_BASE_URL,
-    timeout: float = 120.0,
+def _stream_ndjson_post(
+    path: str,
+    payload: dict[str, Any],
+    headers: dict[str, str],
+    default_error_message: str,
+    base_url: str,
+    timeout: float,
 ) -> Iterator[dict[str, Any]]:
-    safe_claim_id = quote(claim_id, safe="")
-    payload = {
-        "thread_id": thread_id,
-        "max_steps": max_steps,
-        "stream": True,
-    }
     try:
         client = _get_client(base_url, timeout)
-        with client.stream(
-            "POST",
-            f"/claims/{safe_claim_id}/preliminary-assessment",
-            json=payload,
-            headers=_build_headers(role),
-        ) as response:
+        with client.stream("POST", path, json=payload, headers=headers) as response:
             correlation_id = response.headers.get("X-Correlation-Id", "")
             if response.status_code >= 400:
                 raw = response.read().decode("utf-8", errors="replace")
@@ -191,7 +152,7 @@ def stream_preliminary_assessment(
                 yield {
                     "event": "failed",
                     "error_code": err.get("error_code", f"HTTP_{response.status_code}"),
-                    "error": err.get("message", "Assessment failed"),
+                    "error": err.get("message", default_error_message),
                     "correlation_id": correlation_id,
                 }
                 return
@@ -214,6 +175,58 @@ def stream_preliminary_assessment(
                 yield event
     except httpx.HTTPError as exc:
         yield {"event": "failed", "error_code": "CONNECTION_ERROR", "error": str(exc)}
+
+
+def stream_knowledge_query(
+    question: str,
+    role: str,
+    session_id: str | None = None,
+    source_types: list[str] | None = None,
+    top_k: int = 5,
+    base_url: str = API_BASE_URL,
+    timeout: float = 90.0,
+) -> Iterator[dict[str, Any]]:
+    payload: dict[str, Any] = {
+        "question": question,
+        "top_k": top_k,
+    }
+    if source_types:
+        payload["source_types"] = source_types
+    if session_id is not None and session_id.strip():
+        payload["session_id"] = session_id.strip()
+
+    yield from _stream_ndjson_post(
+        path="/knowledge/query",
+        payload=payload,
+        headers=_build_headers(role, session_id=session_id),
+        default_error_message="Query failed",
+        base_url=base_url,
+        timeout=timeout,
+    )
+
+
+def stream_preliminary_assessment(
+    claim_id: str,
+    thread_id: str,
+    role: str,
+    max_steps: int = 10,
+    base_url: str = API_BASE_URL,
+    timeout: float = 120.0,
+) -> Iterator[dict[str, Any]]:
+    safe_claim_id = quote(claim_id, safe="")
+    payload = {
+        "thread_id": thread_id,
+        "max_steps": max_steps,
+        "stream": True,
+    }
+    yield from _stream_ndjson_post(
+        path=f"/claims/{safe_claim_id}/preliminary-assessment",
+        payload=payload,
+        headers=_build_headers(role),
+        default_error_message="Assessment failed",
+        base_url=base_url,
+        timeout=timeout,
+    )
 
 
 def submit_claim_for_review(

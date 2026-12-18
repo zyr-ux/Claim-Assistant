@@ -1,3 +1,4 @@
+import threading
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -7,7 +8,7 @@ from streamlit.testing.v1 import AppTest
 from knowledge_hub_web import cache
 from knowledge_hub_web.components.citations import format_inline_citations
 from knowledge_hub_web.thread_store import append_thread_message, create_thread
-from knowledge_hub_web.views.chat_view import _resolve_future_result
+from knowledge_hub_web.views.chat_view import _resolve_future_result, _run_streaming_chat_job
 
 APP_PATH = str(Path(__file__).resolve().parents[1] / "src" / "knowledge_hub_web" / "app.py")
 
@@ -475,3 +476,85 @@ def test_chat_view_renders_inline_superscript_citations(tmp_path: Path, monkeypa
                 found_detail_sup = True
         assert found_inline_sup
         assert found_detail_sup
+
+
+def test_run_streaming_chat_job_collects_steps_and_handles_failure(monkeypatch: Any) -> None:
+    def _ok_stream(**kwargs: Any) -> Any:
+        del kwargs
+        yield {"event": "step", "label": "Checked input guardrails", "detail": ""}
+        yield {"event": "tool_call", "label": "Using `tool_search_knowledge`", "detail": "Query: `glass`"}
+        yield {
+            "event": "completed",
+            "answer": "Windscreen is covered.",
+            "citations": [],
+            "retrieved_count": 2,
+            "correlation_id": "corr-1",
+        }
+
+    monkeypatch.setattr("knowledge_hub_web.views.chat_view.stream_knowledge_query", _ok_stream)
+    steps: list[dict[str, str]] = []
+    res = _run_streaming_chat_job(
+        question="Is glass covered?",
+        role="claims_officer",
+        session_id="t-1",
+        source_types=["policy"],
+        top_k=5,
+        steps=steps,
+        steps_lock=threading.Lock(),
+        started_at=0.0,
+    )
+    assert res["ok"] is True
+    assert res["answer"] == "Windscreen is covered."
+    assert len(res["steps"]) == 2
+    assert res["steps"][1]["label"] == "Using `tool_search_knowledge`"
+
+    def _fail_stream(**kwargs: Any) -> Any:
+        del kwargs
+        yield {"event": "step", "label": "Checked input guardrails", "detail": ""}
+        yield {"event": "failed", "error_code": "CONNECTION_ERROR", "error": "offline"}
+
+    monkeypatch.setattr("knowledge_hub_web.views.chat_view.stream_knowledge_query", _fail_stream)
+    fail_res = _run_streaming_chat_job(
+        question="Is glass covered?",
+        role="claims_officer",
+        session_id="t-1",
+        source_types=["policy"],
+        top_k=5,
+        steps=[],
+        steps_lock=threading.Lock(),
+        started_at=0.0,
+    )
+    assert fail_res["ok"] is False
+    assert fail_res["error_code"] == "CONNECTION_ERROR"
+    assert len(fail_res["steps"]) == 1
+
+
+def test_chat_view_renders_saved_thinking_steps(tmp_path: Path, monkeypatch: Any) -> None:
+    db_path = tmp_path / "ui_threads.db"
+    monkeypatch.setattr("knowledge_hub_web.thread_store.UI_DB_PATH", db_path)
+    created = create_thread(mode="chat", role="claims_officer", title="Tool Steps Chat", db_path=db_path)
+    thread_id = str(created["thread_id"])
+    append_thread_message(
+        thread_id=thread_id,
+        sender="assistant",
+        content="Windscreen damage is covered.",
+        payload={
+            "citations": [],
+            "seconds": 2,
+            "steps": [
+                {"label": "Checked input guardrails", "detail": ""},
+                {"label": "Using `tool_search_knowledge`", "detail": "Query: `windscreen`"},
+            ],
+        },
+        db_path=db_path,
+    )
+
+    with patch("knowledge_hub_web.cache.check_health", return_value={"ok": True, "status": "ok"}):
+        at = AppTest.from_file(APP_PATH, default_timeout=10).run()
+        at.sidebar.button(key=f"open_{thread_id}").click().run()
+        assert not at.exception
+        status_labels = []
+        for s in at.status:
+            status_labels.append(s.label)
+        assert "Thought for 2 seconds" in status_labels
+        assert "Using `tool_search_knowledge`" in status_labels
