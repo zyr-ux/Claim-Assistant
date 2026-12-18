@@ -102,22 +102,36 @@ def test_ingest_documents_route(monkeypatch: Any) -> None:
 def test_knowledge_query_route_and_role_guard(monkeypatch: Any) -> None:
     captured: dict[str, Any] = {}
 
-    def _stub_query(
+    def _stub_stream(
         question: str,
         role: str = "claims_officer",
         top_k: int = 5,
         source_types: list[str] | None = None,
         session_id: str | None = None,
-    ) -> dict[str, Any]:
-        if not question.strip():
-            return {"ok": False, "error_code": "INVALID_INPUT", "message": "question must be non-empty"}
+    ) -> Any:
+        del question
         captured["role"] = role
         captured["session_id"] = session_id
         captured["top_k"] = top_k
         captured["source_types"] = source_types
-        return {"ok": True, "answer": "Covered under POL-001.", "citations": []}
+        yield {"event": "step", "node": "input_guardrail", "label": "Checked input guardrails", "detail": ""}
+        yield {
+            "event": "tool_call",
+            "node": "chat_agent",
+            "tool": "tool_search_knowledge",
+            "label": "Using `tool_search_knowledge`",
+            "detail": "Query: `theft`",
+        }
+        yield {
+            "event": "completed",
+            "node": "finalize_chat",
+            "route": "chat",
+            "answer": "Covered under POL-001.",
+            "citations": [],
+            "retrieved_count": 1,
+        }
 
-    monkeypatch.setattr("knowledge_hub.api.routes.knowledge.query_knowledge_base", _stub_query)
+    monkeypatch.setattr("knowledge_hub.api.routes.knowledge.stream_knowledge_base", _stub_stream)
 
     client = _make_client()
 
@@ -141,7 +155,13 @@ def test_knowledge_query_route_and_role_guard(monkeypatch: Any) -> None:
         headers={"X-User-Role": "claims_reviewer", "X-Session-Id": "sess-99"},
     )
     assert ok_res.status_code == 200
-    assert ok_res.json()["answer"] == "Covered under POL-001."
+    ok_events = []
+    for raw_line in ok_res.text.splitlines():
+        if raw_line.strip():
+            ok_events.append(json.loads(raw_line))
+    assert len(ok_events) == 3
+    assert ok_events[1]["event"] == "tool_call"
+    assert ok_events[2]["answer"] == "Covered under POL-001."
     assert captured["role"] == "claims_reviewer"
     assert captured["session_id"] == "sess-99"
     assert captured["top_k"] == 3

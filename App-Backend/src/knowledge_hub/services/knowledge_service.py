@@ -1,7 +1,8 @@
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from knowledge_hub.agents.orchestrator_agent.orchestrator_graph import run_orchestrator
+from knowledge_hub.agents.orchestrator_agent.orchestrator_graph import run_orchestrator, stream_orchestrator
 from knowledge_hub.config.settings import CHROMA_COLLECTION_NAME
 from knowledge_hub.ingestion.chunking import chunk_documents
 from knowledge_hub.ingestion.indexer import index_documents, reindex_document
@@ -110,3 +111,29 @@ def query_knowledge_base(
     payload["route"] = orch_output.get("route", "")
     payload["ok"] = True
     return payload
+
+
+def stream_knowledge_base(
+    question: str,
+    role: str = "claims_officer",
+    top_k: int = 5,
+    source_types: list[str] | None = None,
+    session_id: str | None = None,
+) -> Iterator[dict[str, Any]]:
+    cleaned_question = question.strip()
+    if not cleaned_question:
+        yield {"event": "failed", "error_code": "INVALID_INPUT", "error": "question must be non-empty"}
+        return
+
+    try:
+        yield from stream_orchestrator(
+            prompt=cleaned_question,
+            role=role,
+            session_id=session_id,
+            thread_id=session_id or "default",
+            top_k=top_k,
+            source_types=source_types,
+            allow_assessment=False,
+        )
+    except Exception as exc:
+        yield {"event": "failed", "error_code": "QUERY_ERROR", "error": str(exc)}
