@@ -1,6 +1,7 @@
 from pathlib import Path
 from typing import Any
 
+from knowledge_hub.agents.orchestrator_agent.orchestrator_graph import run_orchestrator
 from knowledge_hub.config.settings import CHROMA_COLLECTION_NAME
 from knowledge_hub.ingestion.chunking import chunk_documents
 from knowledge_hub.ingestion.indexer import index_documents, reindex_document
@@ -74,17 +75,38 @@ def query_knowledge_base(
     if not question.strip():
         return {"ok": False, "error_code": "INVALID_INPUT", "message": "question must be non-empty"}
 
-    result = answer_knowledge_query(
-        question=question.strip(),
+    if (
+        collection_name != CHROMA_COLLECTION_NAME
+        or persist_dir is not None
+        or embeddings_client is not None
+        or llm_client is not None
+        or corpus_chunks is not None
+    ):
+        result = answer_knowledge_query(
+            question=question.strip(),
+            role=role,
+            top_k=top_k,
+            source_types=source_types,
+            session_id=session_id,
+            collection_name=collection_name,
+            persist_dir=persist_dir,
+            embeddings_client=embeddings_client,
+            llm_client=llm_client,
+            corpus_chunks=corpus_chunks,
+        )
+        result["ok"] = True
+        return result
+
+    orch_output = run_orchestrator(
+        prompt=question.strip(),
         role=role,
+        session_id=session_id,
+        thread_id=session_id or "default",
         top_k=top_k,
         source_types=source_types,
-        session_id=session_id,
-        collection_name=collection_name,
-        persist_dir=persist_dir,
-        embeddings_client=embeddings_client,
-        llm_client=llm_client,
-        corpus_chunks=corpus_chunks,
+        allow_assessment=False,
     )
-    result["ok"] = True
-    return result
+    payload = dict(orch_output.get("result", {}))
+    payload["route"] = orch_output.get("route", "")
+    payload["ok"] = True
+    return payload

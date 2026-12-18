@@ -17,7 +17,8 @@ def _stub_empty_retrieve(**kwargs: Any) -> list[dict[str, Any]]:
     return []
 
 
-def test_human_review_approve_branch(tmp_path: Path, monkeypatch: Any) -> None:
+def test_human_review_approve_branch(tmp_path: Path, monkeypatch: Any, offline_llm: None) -> None:
+    del offline_llm
     monkeypatch.setattr("knowledge_hub.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
     db = tmp_path / "hitl_approve.db"
     graph = build_claim_graph(checkpointer=MemorySaver())
@@ -56,7 +57,8 @@ def test_human_review_approve_branch(tmp_path: Path, monkeypatch: Any) -> None:
     assert timeline[2]["event_type"] == "review_decision"
 
 
-def test_human_review_override_branch_requires_reason(tmp_path: Path, monkeypatch: Any) -> None:
+def test_human_review_override_branch_requires_reason(tmp_path: Path, monkeypatch: Any, offline_llm: None) -> None:
+    del offline_llm
     monkeypatch.setattr("knowledge_hub.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
     db = tmp_path / "hitl_override.db"
     graph = build_claim_graph(checkpointer=MemorySaver())
@@ -105,7 +107,10 @@ def test_human_review_override_branch_requires_reason(tmp_path: Path, monkeypatc
     assert resumed["workflow_state"]["human_decision"]["reason"] == "Approved after senior reviewer inspection"
 
 
-def test_human_review_request_more_information_and_idempotency(tmp_path: Path, monkeypatch: Any) -> None:
+def test_human_review_request_more_information_and_idempotency(
+    tmp_path: Path, monkeypatch: Any, offline_llm: None
+) -> None:
+    del offline_llm
     monkeypatch.setattr("knowledge_hub.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
     db = tmp_path / "hitl_info.db"
     graph = build_claim_graph(checkpointer=MemorySaver())

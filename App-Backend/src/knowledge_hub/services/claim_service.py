@@ -74,11 +74,13 @@ def stream_claim_assessment(
         role=role,
         max_steps=max_steps,
     )
-    config = {"configurable": {"thread_id": cleaned_thread_id}}
+    config = {"configurable": {"thread_id": cleaned_thread_id}, "recursion_limit": max_steps * 2 + 6}
     final_recommendation = ""
 
     for update in compiled.stream(initial_state, config=config, stream_mode="updates"):
         for node_name, payload in update.items():
+            if node_name in ("prepare_assessment_chat", "assessment_agent", "force_finalize"):
+                continue
             event_info = map_graph_update_to_event(node_name, payload)
             if isinstance(payload, dict):
                 if payload.get("recommendation"):

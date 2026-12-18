@@ -30,7 +30,7 @@ def run_preliminary_assessment(
         role=role,
         max_steps=max_steps,
     )
-    config = {"configurable": {"thread_id": thread_id}}
+    config = {"configurable": {"thread_id": thread_id}, "recursion_limit": max_steps * 2 + 6}
     result = compiled.invoke(initial_state, config=config)
 
     append_audit_event(

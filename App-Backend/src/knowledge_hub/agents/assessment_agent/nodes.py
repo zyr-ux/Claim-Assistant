@@ -1,132 +1,227 @@
 from typing import Any
 
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.tools import tool
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langgraph.prebuilt import ToolNode
 from langgraph.types import interrupt
 
-from knowledge_hub.agents.assessment_agent.assessment_graph import (
-    analyze_evidence_findings,
-    analyze_policy_findings,
-    coordinate_assessment,
-)
-from knowledge_hub.rag.citations import extract_citations
-from knowledge_hub.retrieval.retriever import hybrid_retrieve
-from knowledge_hub.tools.claims import get_claim_details
-from knowledge_hub.tools.estimates import calculate_repair_estimate
-from knowledge_hub.tools.policy import lookup_policy_coverage
 from knowledge_hub.agents.assessment_agent.state import ClaimAssessmentState
+from knowledge_hub.agents.orchestrator_agent.prompts import ORCHESTRATOR_SYSTEM_PROMPT
+from knowledge_hub.agents.react_loop import (
+    collect_tool_tracking_updates,
+    extract_chunks_and_citations_from_messages,
+    parse_tool_message_content,
+    should_continue_tools,
+)
+from knowledge_hub.config.settings import GEMINI_CHAT_MODEL
+from knowledge_hub.rag.answer_generator import extract_text_content, format_context
+from knowledge_hub.retrieval.retriever import hybrid_retrieve
+from knowledge_hub.tools.tool_nodes import (
+    tool_calculate_repair_estimate,
+    tool_get_claim_details,
+    tool_lookup_policy_coverage,
+)
 
 
-def load_claim_node(state: ClaimAssessmentState) -> dict[str, Any]:
-    claim_id = state["claim_id"]
-    result = get_claim_details(claim_id=claim_id)
-    if not result.get("ok"):
+def _build_assessment_tools(role: str) -> list[Any]:
+    # Bind role from trusted state so the LLM cannot override access control
+    @tool
+    def tool_search_knowledge(
+        query: str,
+        top_k: int = 3,
+        source_types: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Search policies, SOPs, and historical claims in the KnowledgeHub RAG knowledge base."""
+        chunks = hybrid_retrieve(
+            query=query,
+            role=role,
+            top_k=top_k,
+            source_types=source_types,
+        )
+        if not chunks:
+            return {
+                "ok": True,
+                "count": 0,
+                "context_text": "No relevant documents found.",
+                "results": [],
+            }
         return {
-            "claim": None,
-            "error": str(result.get("error_code", "CLAIM_NOT_FOUND")),
+            "ok": True,
+            "count": len(chunks),
+            "context_text": format_context(chunks),
+            "results": chunks,
+        }
+
+    return [
+        tool_get_claim_details,
+        tool_lookup_policy_coverage,
+        tool_calculate_repair_estimate,
+        tool_search_knowledge,
+    ]
+
+
+def prepare_assessment_chat_node(state: ClaimAssessmentState) -> dict[str, Any]:
+    system_prompt = state.get("system_prompt") or ORCHESTRATOR_SYSTEM_PROMPT
+    claim_id = state["claim_id"]
+    user_prompt = (
+        f"Assess motor insurance claim '{claim_id}'. "
+        "Use the available tools to fetch the claim details, check policy coverage, "
+        "search relevant policy/SOP documents, and calculate the repair estimate if the claim exists. "
+        "Then provide a concise, cited assessment summary."
+    )
+    lc_messages: list[BaseMessage] = [
+        SystemMessage(content=system_prompt),
+        HumanMessage(content=user_prompt),
+    ]
+    return {
+        "lc_messages": lc_messages,
+        "step_count": 0,
+        "consecutive_tool_errors": 0,
+        "seen_tool_calls": [],
+    }
+
+
+def assessment_agent_node(state: ClaimAssessmentState) -> dict[str, Any]:
+    llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
+    tools = _build_assessment_tools(state.get("role", "claims_officer"))
+    llm_with_tools = llm.bind_tools(tools)
+    current_messages = list(state.get("lc_messages", []))
+    response = llm_with_tools.invoke(current_messages)
+    current_messages.append(response)
+    return {"lc_messages": current_messages}
+
+
+def assessment_tools_node(state: ClaimAssessmentState) -> dict[str, Any]:
+    tools = _build_assessment_tools(state.get("role", "claims_officer"))
+    tool_node = ToolNode(tools)
+    current_messages = list(state.get("lc_messages", []))
+    prev_len = len(current_messages)
+    tool_result = tool_node.invoke({"messages": current_messages})
+    new_tool_messages: list[BaseMessage] = tool_result.get("messages", [])
+    updated_messages = current_messages + new_tool_messages
+
+    tracking = collect_tool_tracking_updates(
+        messages=updated_messages,
+        prev_step_count=int(state.get("step_count", 0)),
+        prev_errors=int(state.get("consecutive_tool_errors", 0)),
+        prev_seen_calls=list(state.get("seen_tool_calls", [])),
+    )
+
+    updates: dict[str, Any] = {
+        "lc_messages": updated_messages,
+        "step_count": tracking["step_count"],
+        "consecutive_tool_errors": tracking["consecutive_tool_errors"],
+        "seen_tool_calls": tracking["seen_tool_calls"],
+    }
+
+    events: list[str] = []
+    claim = state.get("claim")
+    policy_check = state.get("policy_check")
+    estimate = state.get("estimate")
+    error = state.get("error")
+    recommendation = state.get("recommendation", "")
+
+    for msg in updated_messages[prev_len:]:
+        if not isinstance(msg, ToolMessage):
+            continue
+        payload = parse_tool_message_content(msg.content)
+        if not isinstance(payload, dict):
+            continue
+        if msg.name == "tool_get_claim_details":
+            if not payload.get("ok"):
+                error = str(payload.get("error_code", "CLAIM_NOT_FOUND"))
+                recommendation = "claim_not_found"
+                events.append("failed:claim_not_found")
+            else:
+                claim = payload
+                error = None
+                events.append("claim_loaded")
+        elif msg.name == "tool_lookup_policy_coverage":
+            policy_check = payload
+            events.append("policy_checked")
+        elif msg.name == "tool_search_knowledge":
+            events.append("evidence_retrieved")
+        elif msg.name == "tool_calculate_repair_estimate":
+            estimate = payload
+            events.append("estimate_calculated")
+
+    updates["claim"] = claim
+    updates["policy_check"] = policy_check
+    updates["estimate"] = estimate
+    updates["error"] = error
+    updates["recommendation"] = recommendation
+    updates["events"] = events
+    return updates
+
+
+def route_assessment_tools(state: ClaimAssessmentState) -> str:
+    if state.get("error") == "CLAIM_NOT_FOUND":
+        return "done"
+    return should_continue_tools(
+        {
+            "messages": state.get("lc_messages", []),
+            "step_count": state.get("step_count", 0),
+            "max_steps": state.get("max_steps", 10),
+            "consecutive_tool_errors": state.get("consecutive_tool_errors", 0),
+            "seen_tool_calls": state.get("seen_tool_calls", []),
+        },
+        default_max_steps=10,
+    )
+
+
+def force_finalize_assessment_node(state: ClaimAssessmentState) -> dict[str, Any]:
+    llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
+    messages = list(state.get("lc_messages", []))
+    messages.append(
+        HumanMessage(
+            content=(
+                "Tool limit reached. Provide your final assessment summary now "
+                "using only the tool outputs gathered."
+            )
+        )
+    )
+    response = llm.invoke(messages)
+    messages.append(response)
+    return {"lc_messages": messages}
+
+
+def finalize_assessment_node(state: ClaimAssessmentState) -> dict[str, Any]:
+    if state.get("error") == "CLAIM_NOT_FOUND":
+        return {
             "recommendation": "claim_not_found",
-            "step_count": state.get("step_count", 0) + 1,
+            "summary": f"Claim {state['claim_id']} was not found.",
+            "citations": [],
             "events": ["failed:claim_not_found"],
         }
-    return {
-        "claim": result,
-        "error": None,
-        "step_count": state.get("step_count", 0) + 1,
-        "events": ["claim_loaded"],
-    }
 
+    lc_messages = state.get("lc_messages", [])
+    _, citations = extract_chunks_and_citations_from_messages(lc_messages)
 
-def check_policy_node(state: ClaimAssessmentState) -> dict[str, Any]:
+    policy_check = state.get("policy_check") or {}
     claim = state.get("claim") or {}
-    role = state.get("role", "claims_officer")
-    policy_check = lookup_policy_coverage(
-        policy_number=str(claim.get("policy_number", "")),
-        incident_date=str(claim.get("incident_date", "")),
-        damage_type=str(claim.get("damage_type", "")),
-    )
-    policy_query = f"{policy_check.get('policy_type', '')} {claim.get('damage_type', '')} coverage exclusions"
-    policy_chunks = hybrid_retrieve(
-        query=policy_query,
-        role=role,
-        top_k=3,
-        source_types=["policy"],
-    )
-    existing_citations = list(state.get("citations", []))
-    start_index = len(existing_citations) + 1
-    policy_findings = analyze_policy_findings(
-        claim=claim,
-        policy_check=policy_check,
-        rag_chunks=policy_chunks,
-        citation_start_index=start_index,
-    )
-    for citation in extract_citations(policy_chunks, start_index=start_index):
-        existing_citations.append(citation.model_dump())
+    coverage_result = str(policy_check.get("coverage_result", "needs_review"))
+    missing_evidence = claim.get("evidence_missing", [])
+
+    if coverage_result == "not_covered":
+        recommendation = "needs_review"
+    elif missing_evidence:
+        recommendation = "needs_information"
+    else:
+        recommendation = "ready_for_human_review"
+
+    summary = ""
+    if lc_messages:
+        last_msg = lc_messages[-1]
+        summary = extract_text_content(getattr(last_msg, "content", last_msg)).strip()
+
+    if not summary:
+        summary = f"Claim {state['claim_id']} preliminary assessment completed ({recommendation})."
 
     return {
-        "policy_check": policy_check,
-        "policy_findings": policy_findings,
-        "citations": existing_citations,
-        "step_count": state.get("step_count", 0) + 1,
-        "events": ["policy_checked"],
-    }
-
-
-def retrieve_evidence_node(state: ClaimAssessmentState) -> dict[str, Any]:
-    claim = state.get("claim") or {}
-    role = state.get("role", "claims_officer")
-    sop_query = f"{claim.get('damage_type', '')} required evidence SOP"
-    sop_chunks = hybrid_retrieve(
-        query=sop_query,
-        role=role,
-        top_k=3,
-        source_types=["sop"],
-    )
-    existing_citations = list(state.get("citations", []))
-    start_index = len(existing_citations) + 1
-    evidence_findings = analyze_evidence_findings(
-        claim=claim,
-        rag_chunks=sop_chunks,
-        citation_start_index=start_index,
-    )
-    for citation in extract_citations(sop_chunks, start_index=start_index):
-        existing_citations.append(citation.model_dump())
-
-    return {
-        "evidence_findings": evidence_findings,
-        "citations": existing_citations,
-        "step_count": state.get("step_count", 0) + 1,
-        "events": ["evidence_retrieved"],
-    }
-
-
-def calculate_estimate_node(state: ClaimAssessmentState) -> dict[str, Any]:
-    claim = state.get("claim") or {}
-    estimate = calculate_repair_estimate(
-        damage_type=str(claim.get("damage_type", "")),
-        vehicle_type=str(claim.get("vehicle_type", "")),
-        severity=str(claim.get("severity", "")),
-    )
-    return {
-        "estimate": estimate,
-        "step_count": state.get("step_count", 0) + 1,
-        "events": ["estimate_calculated"],
-    }
-
-
-def prepare_assessment_node(state: ClaimAssessmentState) -> dict[str, Any]:
-    claim = state.get("claim") or {}
-    policy_findings = state.get("policy_findings") or {}
-    evidence_findings = state.get("evidence_findings") or {}
-    estimate = state.get("estimate")
-    coordinated = coordinate_assessment(
-        claim=claim,
-        policy_findings=policy_findings,
-        evidence_findings=evidence_findings,
-        estimate=estimate,
-        citations=state.get("citations", []),
-    )
-    return {
-        "recommendation": coordinated["recommendation"],
-        "summary": coordinated["summary"],
-        "step_count": state.get("step_count", 0) + 1,
+        "recommendation": recommendation,
+        "summary": summary,
+        "citations": citations,
         "events": ["specialists_completed"],
     }
 

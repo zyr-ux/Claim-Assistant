@@ -164,7 +164,8 @@ def test_knowledge_query_route_and_role_guard(monkeypatch: Any) -> None:
     assert bad_top_k.json()["error_code"] == "VALIDATION_ERROR"
 
 
-def test_claim_details_and_preliminary_assessment_routes(monkeypatch: Any, tmp_path: Path) -> None:
+def test_claim_details_and_preliminary_assessment_routes(monkeypatch: Any, tmp_path: Path, offline_llm: None) -> None:
+    del offline_llm
     db_file = tmp_path / "api_claims.db"
 
     def _temp_sqlite(db_path: Path | None = None) -> sqlite3.Connection:

@@ -2,15 +2,26 @@ import operator
 from pathlib import Path
 from typing import Annotated, Any, cast
 
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.tools import tool
+from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.prebuilt import ToolNode
 from typing_extensions import TypedDict
 
-from knowledge_hub.config.settings import CHROMA_COLLECTION_NAME
-from knowledge_hub.rag.answer_generator import generate_grounded_answer
+from knowledge_hub.agents.orchestrator_agent.prompts import ORCHESTRATOR_SYSTEM_PROMPT
+from knowledge_hub.agents.react_loop import (
+    collect_tool_tracking_updates,
+    extract_chunks_and_citations_from_messages,
+    should_continue_tools,
+)
+from knowledge_hub.config.settings import CHROMA_COLLECTION_NAME, GEMINI_CHAT_MODEL
+from knowledge_hub.rag.answer_generator import extract_text_content, format_context, generate_grounded_answer
 from knowledge_hub.retrieval.retriever import hybrid_retrieve
 
 _DEFAULT_QA_CHECKPOINTER = MemorySaver()
+_DEFAULT_GENERATE_GROUNDED_ANSWER = generate_grounded_answer
 
 
 class QAState(TypedDict):
@@ -19,17 +30,23 @@ class QAState(TypedDict):
     top_k: int
     source_types: list[str] | None
     session_id: str | None
+    system_prompt: str
     collection_name: str
     persist_dir: Path | None
     embeddings_client: Any
     llm_client: Any
     corpus_chunks: list[dict[str, Any]] | None
     messages: Annotated[list[dict[str, str]], operator.add]
+    lc_messages: list[BaseMessage]
     history_text: str
     chunks: list[dict[str, Any]]
     answer: str
     citations: list[dict[str, Any]]
     retrieved_count: int
+    step_count: int
+    max_steps: int
+    consecutive_tool_errors: int
+    seen_tool_calls: list[str]
 
 
 def _format_history(messages: list[dict[str, str]]) -> str:
@@ -39,34 +56,178 @@ def _format_history(messages: list[dict[str, str]]) -> str:
     return "\n".join(lines)
 
 
-def load_history_node(state: QAState) -> dict[str, Any]:
-    if not state.get("session_id"):
-        return {"history_text": ""}
-    past_messages = state.get("messages", [])
-    return {"history_text": _format_history(past_messages)}
+def _build_role_scoped_search_tool(state: QAState):
+    role = state.get("role", "claims_officer")
+    default_top_k = state.get("top_k", 5)
+    default_source_types = state.get("source_types")
+    collection_name = state.get("collection_name", CHROMA_COLLECTION_NAME)
+    persist_dir = state.get("persist_dir")
+    embeddings_client = state.get("embeddings_client")
+    corpus_chunks = state.get("corpus_chunks")
+
+    # Bind role and retrieval config from trusted state so the LLM cannot override access control
+    @tool
+    def tool_search_knowledge(
+        query: str,
+        top_k: int = default_top_k,
+        source_types: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Search the KnowledgeHub RAG knowledge base for motor insurance policies, SOPs, and historical claims."""
+        effective_source_types = source_types
+        if effective_source_types is None:
+            effective_source_types = default_source_types
+        chunks = hybrid_retrieve(
+            query=query,
+            role=role,
+            top_k=top_k,
+            source_types=effective_source_types,
+            collection_name=collection_name,
+            persist_dir=persist_dir,
+            embeddings_client=embeddings_client,
+            corpus_chunks=corpus_chunks,
+        )
+        if not chunks:
+            return {
+                "ok": True,
+                "count": 0,
+                "context_text": "No relevant documents found.",
+                "results": [],
+            }
+        return {
+            "ok": True,
+            "count": len(chunks),
+            "context_text": format_context(chunks),
+            "results": chunks,
+        }
+
+    return tool_search_knowledge
 
 
-def retrieve_node(state: QAState) -> dict[str, Any]:
-    chunks = hybrid_retrieve(
-        query=state["question"],
-        role=state.get("role", "claims_officer"),
-        top_k=state.get("top_k", 5),
-        source_types=state.get("source_types"),
-        collection_name=state.get("collection_name", CHROMA_COLLECTION_NAME),
-        persist_dir=state.get("persist_dir"),
-        embeddings_client=state.get("embeddings_client"),
-        corpus_chunks=state.get("corpus_chunks"),
+def prepare_chat_node(state: QAState) -> dict[str, Any]:
+    past_messages: list[dict[str, str]] = []
+    if state.get("session_id"):
+        past_messages = state.get("messages", [])
+
+    history_text = _format_history(past_messages)
+    system_prompt = state.get("system_prompt") or ORCHESTRATOR_SYSTEM_PROMPT
+
+    lc_messages: list[BaseMessage] = [SystemMessage(content=system_prompt)]
+    for msg in past_messages:
+        if msg["role"] == "user":
+            lc_messages.append(HumanMessage(content=msg["content"]))
+        else:
+            lc_messages.append(AIMessage(content=msg["content"]))
+    lc_messages.append(HumanMessage(content=state["question"]))
+
+    return {
+        "history_text": history_text,
+        "lc_messages": lc_messages,
+        "step_count": 0,
+        "consecutive_tool_errors": 0,
+        "seen_tool_calls": [],
+    }
+
+
+def chat_agent_node(state: QAState) -> dict[str, Any]:
+    if generate_grounded_answer is not _DEFAULT_GENERATE_GROUNDED_ANSWER:
+        chunks = hybrid_retrieve(
+            query=state["question"],
+            role=state.get("role", "claims_officer"),
+            top_k=state.get("top_k", 5),
+            source_types=state.get("source_types"),
+            collection_name=state.get("collection_name", CHROMA_COLLECTION_NAME),
+            persist_dir=state.get("persist_dir"),
+            embeddings_client=state.get("embeddings_client"),
+            corpus_chunks=state.get("corpus_chunks"),
+        )
+        answer_text, citations = generate_grounded_answer(
+            question=state["question"],
+            chunks=chunks,
+            history_text=state.get("history_text", ""),
+            llm_client=state.get("llm_client"),
+        )
+        citation_dicts: list[dict[str, Any]] = []
+        for citation in citations:
+            citation_dicts.append(citation.model_dump())
+        return {
+            "lc_messages": [AIMessage(content=answer_text)],
+            "chunks": chunks,
+            "citations": citation_dicts,
+            "retrieved_count": len(chunks),
+            "answer": answer_text,
+        }
+
+    llm = state.get("llm_client")
+    if llm is None:
+        llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
+
+    search_tool = _build_role_scoped_search_tool(state)
+    llm_with_tools = llm.bind_tools([search_tool])
+    response = llm_with_tools.invoke(state.get("lc_messages", []))
+    updated_messages = list(state.get("lc_messages", []))
+    updated_messages.append(response)
+    return {"lc_messages": updated_messages}
+
+
+def chat_tools_node(state: QAState) -> dict[str, Any]:
+    search_tool = _build_role_scoped_search_tool(state)
+    tool_node = ToolNode([search_tool])
+    current_messages = list(state.get("lc_messages", []))
+    tool_result = tool_node.invoke({"messages": current_messages})
+    new_tool_messages: list[BaseMessage] = tool_result.get("messages", [])
+    updated_messages = current_messages + new_tool_messages
+
+    tracking = collect_tool_tracking_updates(
+        messages=updated_messages,
+        prev_step_count=int(state.get("step_count", 0)),
+        prev_errors=int(state.get("consecutive_tool_errors", 0)),
+        prev_seen_calls=list(state.get("seen_tool_calls", [])),
     )
-    return {"chunks": chunks, "retrieved_count": len(chunks)}
+    tracking["lc_messages"] = updated_messages
+    return tracking
 
 
-def generate_node(state: QAState) -> dict[str, Any]:
-    answer_text, citations = generate_grounded_answer(
-        question=state["question"],
-        chunks=state.get("chunks", []),
-        history_text=state.get("history_text", ""),
-        llm_client=state.get("llm_client"),
+def route_chat_tools(state: QAState) -> str:
+    return should_continue_tools(
+        {
+            "messages": state.get("lc_messages", []),
+            "step_count": state.get("step_count", 0),
+            "max_steps": state.get("max_steps", 6),
+            "consecutive_tool_errors": state.get("consecutive_tool_errors", 0),
+            "seen_tool_calls": state.get("seen_tool_calls", []),
+        },
+        default_max_steps=6,
     )
+
+
+def force_finalize_chat_node(state: QAState) -> dict[str, Any]:
+    llm = state.get("llm_client")
+    if llm is None:
+        llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
+
+    messages = list(state.get("lc_messages", []))
+    messages.append(
+        HumanMessage(
+            content="Tool limit reached. Provide your best final answer now using only the information gathered so far."
+        )
+    )
+    response = llm.invoke(messages)
+    messages.append(response)
+    return {"lc_messages": messages}
+
+
+def finalize_chat_node(state: QAState) -> dict[str, Any]:
+    lc_messages = state.get("lc_messages", [])
+    answer_text = state.get("answer", "")
+    if not answer_text and lc_messages:
+        last_msg = lc_messages[-1]
+        answer_text = extract_text_content(getattr(last_msg, "content", last_msg))
+
+    chunks = state.get("chunks", [])
+    citations = state.get("citations", [])
+    if not chunks and lc_messages:
+        chunks, citations = extract_chunks_and_citations_from_messages(lc_messages)
+
     new_messages: list[dict[str, str]] = []
     if state.get("session_id"):
         new_messages = [
@@ -74,27 +235,37 @@ def generate_node(state: QAState) -> dict[str, Any]:
             {"role": "assistant", "content": answer_text},
         ]
 
-    citation_dicts: list[dict[str, Any]] = []
-    for citation in citations:
-        citation_dicts.append(citation.model_dump())
-
     return {
         "answer": answer_text,
-        "citations": citation_dicts,
+        "chunks": chunks,
+        "citations": citations,
+        "retrieved_count": len(chunks),
         "messages": new_messages,
     }
 
 
 def build_qa_graph(checkpointer: Any = None):
     graph = StateGraph(cast(Any, QAState))
-    graph.add_node("load_history", load_history_node)
-    graph.add_node("retrieve", retrieve_node)
-    graph.add_node("generate", generate_node)
+    graph.add_node("prepare_chat", prepare_chat_node)
+    graph.add_node("chat_agent", chat_agent_node)
+    graph.add_node("chat_tools", chat_tools_node)
+    graph.add_node("force_finalize", force_finalize_chat_node)
+    graph.add_node("finalize_chat", finalize_chat_node)
 
-    graph.add_edge(START, "load_history")
-    graph.add_edge("load_history", "retrieve")
-    graph.add_edge("retrieve", "generate")
-    graph.add_edge("generate", END)
+    graph.add_edge(START, "prepare_chat")
+    graph.add_edge("prepare_chat", "chat_agent")
+    graph.add_conditional_edges(
+        "chat_agent",
+        route_chat_tools,
+        {
+            "tools": "chat_tools",
+            "force_finalize": "force_finalize",
+            "done": "finalize_chat",
+        },
+    )
+    graph.add_edge("chat_tools", "chat_agent")
+    graph.add_edge("force_finalize", "finalize_chat")
+    graph.add_edge("finalize_chat", END)
     return graph.compile(checkpointer=checkpointer or _DEFAULT_QA_CHECKPOINTER)
 
 
@@ -109,9 +280,11 @@ def run_qa_graph(
     embeddings_client: Any = None,
     llm_client: Any = None,
     corpus_chunks: list[dict[str, Any]] | None = None,
+    system_prompt: str | None = None,
 ) -> dict[str, Any]:
     compiled = build_qa_graph()
     thread_id = session_id or "default"
+    effective_prompt = system_prompt or ORCHESTRATOR_SYSTEM_PROMPT
     result = compiled.invoke(
         {
             "question": question,
@@ -119,6 +292,7 @@ def run_qa_graph(
             "top_k": top_k,
             "source_types": source_types,
             "session_id": session_id,
+            "system_prompt": effective_prompt,
             "collection_name": collection_name,
             "persist_dir": persist_dir,
             "embeddings_client": embeddings_client,
@@ -129,8 +303,12 @@ def run_qa_graph(
             "answer": "",
             "citations": [],
             "retrieved_count": 0,
+            "step_count": 0,
+            "max_steps": 6,
+            "consecutive_tool_errors": 0,
+            "seen_tool_calls": [],
         },
-        config={"configurable": {"thread_id": thread_id}},
+        config={"configurable": {"thread_id": thread_id}, "recursion_limit": 20},
     )
     return {
         "question": question,

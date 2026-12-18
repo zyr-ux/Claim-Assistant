@@ -10,18 +10,13 @@ from typing_extensions import TypedDict
 
 from knowledge_hub.agents.assessment_agent.assessment_graph import _DEFAULT_CHECKPOINTER, build_claim_graph
 from knowledge_hub.agents.assessment_agent.state import build_initial_claim_state
+from knowledge_hub.agents.orchestrator_agent.prompts import ORCHESTRATOR_ROUTING_PROMPT, ORCHESTRATOR_SYSTEM_PROMPT
 from knowledge_hub.agents.qa_agent.qa_graph import build_qa_graph
 from knowledge_hub.config.settings import GEMINI_CHAT_MODEL
 
 ORCHESTRATOR_PROMPT = ChatPromptTemplate.from_messages(
     [
-        (
-            "system",
-            "You are the KnowledgeHub router. Classify the user request as either "
-            "'claim_assessment' (when assessing a specific claim ID like CLM-1001) or 'qa' "
-            "(for general policy, SOP, or historical questions). Reply with ONLY one word: "
-            "claim_assessment or qa.",
-        ),
+        ("system", ORCHESTRATOR_ROUTING_PROMPT),
         ("human", "{prompt}"),
     ]
 )
@@ -30,9 +25,13 @@ ORCHESTRATOR_PROMPT = ChatPromptTemplate.from_messages(
 class OrchestratorState(TypedDict):
     prompt: str
     role: str
+    top_k: int
+    source_types: list[str] | None
     session_id: str | None
     thread_id: str
     claim_id: str | None
+    allow_assessment: bool
+    system_prompt: str
     route: str
     result: dict[str, Any]
     events: Annotated[list[str], operator.add]
@@ -86,20 +85,26 @@ def route_after_classify(state: OrchestratorState) -> str:
 def qa_agent_node(state: OrchestratorState) -> dict[str, Any]:
     qa_graph = build_qa_graph()
     thread_id = state.get("session_id") or state.get("thread_id", "default")
+    system_prompt = state.get("system_prompt") or ORCHESTRATOR_SYSTEM_PROMPT
     qa_result = qa_graph.invoke(
         {
             "question": state["prompt"],
             "role": state.get("role", "claims_officer"),
-            "top_k": 5,
-            "source_types": None,
+            "top_k": state.get("top_k", 5),
+            "source_types": state.get("source_types"),
             "session_id": state.get("session_id"),
+            "system_prompt": system_prompt,
             "history_text": "",
             "chunks": [],
             "answer": "",
             "citations": [],
             "retrieved_count": 0,
+            "step_count": 0,
+            "max_steps": 6,
+            "consecutive_tool_errors": 0,
+            "seen_tool_calls": [],
         },
-        config={"configurable": {"thread_id": thread_id}},
+        config={"configurable": {"thread_id": thread_id}, "recursion_limit": 20},
     )
     return {
         "result": {
@@ -113,16 +118,36 @@ def qa_agent_node(state: OrchestratorState) -> dict[str, Any]:
 
 
 def claim_agent_node(state: OrchestratorState) -> dict[str, Any]:
-    claim_graph = build_claim_graph(checkpointer=_DEFAULT_CHECKPOINTER)
     claim_id = state.get("claim_id") or ""
+    if state.get("allow_assessment") is False:
+        target = ""
+        if claim_id:
+            target = f" for {claim_id}"
+        return {
+            "result": {
+                "question": state["prompt"],
+                "answer": (
+                    f"Claim assessment{target} requires the full assessment workflow and human review. "
+                    "Please switch to the Assessment tab to run it."
+                ),
+                "citations": [],
+                "retrieved_count": 0,
+            },
+            "events": ["redirected:assessment_tab"],
+        }
+
+    claim_graph = build_claim_graph(checkpointer=_DEFAULT_CHECKPOINTER)
     thread_id = state.get("thread_id", "default")
+    system_prompt = state.get("system_prompt") or ORCHESTRATOR_SYSTEM_PROMPT
+    initial_state = build_initial_claim_state(
+        claim_id=claim_id,
+        role=state.get("role", "claims_officer"),
+        max_steps=10,
+        system_prompt=system_prompt,
+    )
     claim_result = claim_graph.invoke(
-        build_initial_claim_state(
-            claim_id=claim_id,
-            role=state.get("role", "claims_officer"),
-            max_steps=10,
-        ),
-        config={"configurable": {"thread_id": thread_id}},
+        initial_state,
+        config={"configurable": {"thread_id": thread_id}, "recursion_limit": 25},
     )
     return {
         "result": claim_result,
@@ -160,20 +185,27 @@ def run_orchestrator(
     session_id: str | None = None,
     thread_id: str = "default",
     claim_id: str | None = None,
+    top_k: int = 5,
+    source_types: list[str] | None = None,
+    allow_assessment: bool = True,
 ) -> dict[str, Any]:
     compiled = build_orchestrator_graph()
     result = compiled.invoke(
         {
             "prompt": prompt,
             "role": role,
+            "top_k": top_k,
+            "source_types": source_types,
             "session_id": session_id,
             "thread_id": thread_id,
             "claim_id": claim_id,
+            "allow_assessment": allow_assessment,
+            "system_prompt": ORCHESTRATOR_SYSTEM_PROMPT,
             "route": "",
             "result": {},
             "events": [],
         },
-        config={"configurable": {"thread_id": thread_id}},
+        config={"configurable": {"thread_id": thread_id}, "recursion_limit": 25},
     )
     return {
         "route": result.get("route", ""),

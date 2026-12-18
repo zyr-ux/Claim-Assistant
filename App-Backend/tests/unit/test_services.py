@@ -62,7 +62,8 @@ def test_assess_and_stream_claim_service(tmp_path: Path) -> None:
     assert events[0]["node"] == "load_claim"
 
 
-def test_query_knowledge_base_validation_and_abstain(monkeypatch: Any) -> None:
+def test_query_knowledge_base_validation_and_abstain(monkeypatch: Any, offline_llm: None) -> None:
+    del offline_llm
     invalid = query_knowledge_base("   ")
     assert invalid["ok"] is False
     assert invalid["error_code"] == "INVALID_INPUT"
@@ -75,6 +76,13 @@ def test_query_knowledge_base_validation_and_abstain(monkeypatch: Any) -> None:
     abstain = query_knowledge_base("What is covered?")
     assert abstain["ok"] is True
     assert "Insufficient evidence" in abstain["answer"]
+
+    redirected = query_knowledge_base("Please assess CLM-1001")
+    assert redirected["ok"] is True
+    assert redirected["route"] == "claim_assessment"
+    assert "Assessment tab" in redirected["answer"]
+    assert "CLM-1001" in redirected["answer"]
+    assert redirected["citations"] == []
 
 
 def test_review_service_lifecycle(tmp_path: Path) -> None:
