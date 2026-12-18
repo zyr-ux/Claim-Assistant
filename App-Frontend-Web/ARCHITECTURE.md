@@ -4,6 +4,25 @@
 
 `knowledge_hub_web` is the **Streamlit Web UI** for **KnowledgeHub** (Northstar Assurance). It provides a role-aware decision-support interface for **Claims Officers** and **Claims Reviewers**, communicating exclusively with the FastAPI backend over HTTP/NDJSON via [`api_client.py`](./src/knowledge_hub_web/api_client.py) while persisting local UI threads and message histories in SQLite.
 
+```mermaid
+flowchart TD
+    User["User (Claims Officer / Reviewer)"] --> App["Streamlit App Shell (Sidebar & Role Switcher)"]
+
+    App --> Chat["Chat View (Async)"]
+    App --> Assess["Assessment View (NDJSON Stream)"]
+    App --> Review["Review & Audit View"]
+
+    Chat --> Cite["Inline Citation Tooltips & Cards"]
+    Assess --> Cite
+
+    Chat --> Store["Local Thread Store"]
+    Assess --> Store
+
+    Chat --> API["HTTP Client & Cache -> FastAPI Backend"]
+    Assess --> API
+    Review --> API
+```
+
 ---
 
 ## 2. Package & Module Layout ([App-Frontend-Web/src/knowledge_hub_web/](./src/knowledge_hub_web/))
@@ -15,6 +34,7 @@
 | Caching & Executors | Streamlit `@st.cache_data` API wrappers, cache invalidation, and shared `ThreadPoolExecutor` for async chat | [`cache.py`](./src/knowledge_hub_web/cache.py) |
 | UI Helpers | Label/timestamp formatting, status badge styling, correlation ID tracking, and error/role-warning banners | [`helpers.py`](./src/knowledge_hub_web/helpers.py) |
 | Local Thread Store | SQLite persistence for UI chat/assessment threads, metadata, and message payloads | [`thread_store.py`](./src/knowledge_hub_web/thread_store.py) |
+| [`components/`](./src/knowledge_hub_web/components/) | Reusable Streamlit UI components for sidebar navigation/threads and interactive inline citation tooltips | [`sidebar.py`](./src/knowledge_hub_web/components/sidebar.py), [`citations.py`](./src/knowledge_hub_web/components/citations.py) |
 | [`views/`](./src/knowledge_hub_web/views/) | Modular Streamlit workspace views for Q&A, claim assessment, and human review/audit | [`chat_view.py`](./src/knowledge_hub_web/views/chat_view.py), [`assessment_view.py`](./src/knowledge_hub_web/views/assessment_view.py), [`review_audit_view.py`](./src/knowledge_hub_web/views/review_audit_view.py) |
 
 ---
@@ -31,27 +51,19 @@
 
 ## 4. UI Workspaces & Views ([`views/`](./src/knowledge_hub_web/views/))
 
-1. **Shell & Navigation ([`app.py`](./src/knowledge_hub_web/app.py))**:
+1. **Shell & Navigation ([`app.py`](./src/knowledge_hub_web/app.py), [`components/sidebar.py`](./src/knowledge_hub_web/components/sidebar.py))**:
    - **Sidebar**: Hosts view navigation (**Chat**, **Assessment**, **Review and Audit**), thread creation/switching/deletion, the **Corpus Ingestion** expander (`POST /documents/ingest`), the **Active Role** segmented control (`claims_officer` vs `claims_reviewer`), and the live backend status indicator (`cached_check_health`).
 2. **Knowledge Base Chat ([`chat_view.py`](./src/knowledge_hub_web/views/chat_view.py))**:
    - Multi-turn policy/SOP/historical-claim Q&A scoped by `active_role` and `thread_id`.
-   - Runs queries on a background `ThreadPoolExecutor` (`get_chat_executor`) with `@st.fragment(run_every="0.3s")` polling (`_poll_pending_chat`), supports source-type filtering, and renders expandable citation cards (`_render_citations`).
+   - Runs queries on a background `ThreadPoolExecutor` (`get_chat_executor`) with `@st.fragment(run_every="0.3s")` polling (`_poll_pending_chat`), supports source-type filtering, and renders interactive inline citation tooltips linked to source cards ([`components/citations.py`](./src/knowledge_hub_web/components/citations.py)).
 3. **Claim Assessment ([`assessment_view.py`](./src/knowledge_hub_web/views/assessment_view.py))**:
-   - Restricted to `claims_officer`; looks up seeded claims, streams live LangGraph assessment progress events (`_merge_stream_state`, `_render_workflow_progress`), renders claim record, review decision, and coverage/estimate/evidence cards (`_render_assessment_cards`), and submits cases for human review with an idempotency key.
+   - Restricted to `claims_officer`; looks up seeded claims, streams live LangGraph assessment progress events (`_merge_stream_state`, `_render_workflow_progress`), renders claim record, review decision, and coverage/estimate/evidence cards with inline citation tooltips ([`components/citations.py`](./src/knowledge_hub_web/components/citations.py)), and submits cases for human review with an idempotency key.
 4. **Review & Audit ([`review_audit_view.py`](./src/knowledge_hub_web/views/review_audit_view.py))**:
    - Restricted to `claims_reviewer`; uses a segmented control to switch between the **Reviewer Queue** (`_render_reviewer_queue` for `approve`, `override`, or `request_more_information` decisions with cache invalidation), **Audit Timeline** (`_render_audit_timeline`), and **Evaluation Scorecard** (`_render_eval_scorecard`).
 
 ---
 
 ## 5. Backend Integration & Streaming ([`api_client.py`](./src/knowledge_hub_web/api_client.py))
-
-```mermaid
-flowchart LR
-    UI["Streamlit Views (app.py + views/)"] --> Store["SQLite ui_threads.db (thread_store.py)"]
-    UI --> Client["httpx Client (api_client.py)"]
-    Client -->|"X-User-Role / X-Session-Id"| API["FastAPI Backend (:8123)"]
-    API -->|"JSON / NDJSON Stream"| Client
-```
 
 - **Request Context**: `_build_headers` attaches `X-User-Role` and optional `X-Session-Id` on every backend call.
 - **Error Handling**: `_parse_response` normalises HTTP errors, backend `{error_code, message}` payloads, and connection failures into uniform result dictionaries so the UI never crashes on backend downtime.

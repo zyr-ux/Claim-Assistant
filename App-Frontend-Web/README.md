@@ -2,6 +2,14 @@
 
 Streamlit frontend for **KnowledgeHub** (Northstar Assurance). For component layout and state/API details, see [ARCHITECTURE.md](./ARCHITECTURE.md).
 
+## Overview
+
+KnowledgeHub's web frontend is a **Streamlit** decision-support UI that communicates with the **FastAPI backend** over HTTP and NDJSON streaming:
+
+- **Role-Aware Workspaces**: Supports switching between **Claims Officer** and **Claims Reviewer** roles across three views — **Chat** (policy/SOP Q&A), **Assessment** (claim evaluation & HITL submission), and **Review and Audit** (reviewer queue, audit timelines, and evaluation scorecard).
+- **Async Chat, Live Streaming & Citations**: Runs chat queries in a background thread pool without blocking the UI, streams real-time LangGraph assessment progress over NDJSON, and renders interactive inline citation tooltips linked to source cards.
+- **Local Thread Persistence**: Saves chat and assessment threads, metadata, and message histories locally in SQLite (`storage/ui_threads.db`).
+
 ## Prerequisites
 
 - Python `3.12+` and [`uv`](https://docs.astral.sh/uv/) (managed from the [root project](../pyproject.toml))
