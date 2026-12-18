@@ -2,6 +2,7 @@ from pydantic import BaseModel, Field
 
 
 class Citation(BaseModel):
+    index: int
     document_id: str
     title: str
     source_type: str

@@ -10,12 +10,17 @@ from knowledge_hub.schemas.assessment import Citation
 
 def format_context(chunks: list[dict[str, Any]]) -> str:
     blocks: list[str] = []
-    for chunk in chunks:
+    for index, chunk in enumerate(chunks, 1):
         meta = chunk.get("metadata", {})
         doc_id = meta.get("document_id", "unknown")
         source_type = meta.get("source_type", "unknown")
         title = meta.get("title", "Untitled")
-        header = f"[{doc_id} | {source_type} | {title}]"
+        header_parts = [str(doc_id), str(source_type), str(title)]
+        if meta.get("section"):
+            header_parts.append(str(meta["section"]))
+        if meta.get("page") is not None:
+            header_parts.append(f"Page {meta['page']}")
+        header = f"[{index}] [{' | '.join(header_parts)}]"
         blocks.append(header + "\n" + str(chunk.get("text", "")))
     return "\n\n---\n\n".join(blocks)
 
