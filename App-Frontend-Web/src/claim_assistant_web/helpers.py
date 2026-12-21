@@ -59,3 +59,47 @@ def render_api_error(response: dict[str, Any], default_message: str = "Request f
 
 def render_role_restriction_warning(message: str) -> None:
     st.warning(message, icon=":material/lock:")
+
+
+def render_header_title(title: str, truncate: bool = True) -> None:
+    css_title = title.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").replace("\r", " ")
+    overflow_css = ""
+    if truncate:
+        overflow_css = """
+            overflow: hidden;
+            text-overflow: ellipsis;
+            min-width: 0;
+        """
+    st.html(
+        f"""
+        <style>
+        header[data-testid="stHeader"] [data-testid="stToolbar"] > div {{
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            width: 100%;
+        }}
+
+        header[data-testid="stHeader"] [data-testid="stToolbar"] > div > :first-child {{
+            order: 0;
+            flex: 0 0 auto;
+        }}
+
+        header[data-testid="stHeader"] [data-testid="stToolbar"] > div::before {{
+            content: "{css_title}";
+            order: 1;
+            flex: 1 1 auto;
+            font-size: 1.45rem;
+            font-weight: 700;
+            color: var(--text-color, inherit);
+            white-space: nowrap;
+            {overflow_css}
+        }}
+
+        header[data-testid="stHeader"] [data-testid="stToolbar"] > div > :last-child {{
+            order: 2;
+            flex: 0 0 auto;
+        }}
+        </style>
+        """
+    )

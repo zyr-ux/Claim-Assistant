@@ -18,7 +18,7 @@ from claim_assistant_web.components.citations import (
     render_citations,
 )
 from claim_assistant_web.config import ROLE_ACCESS_LEVELS, SOURCE_TYPES, TOP_K
-from claim_assistant_web.helpers import record_correlation_id, render_api_error
+from claim_assistant_web.helpers import record_correlation_id, render_api_error, render_header_title
 
 
 def _resolve_future_result(future: Any) -> dict[str, Any]:
@@ -233,47 +233,8 @@ def _inject_chat_alignment_styles() -> None:
     )
 
 
-def _render_header_title(title: str) -> None:
-    css_title = title.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").replace("\r", " ")
-    st.html(
-        f"""
-        <style>
-        header[data-testid="stHeader"] [data-testid="stToolbar"] > div {{
-            display: flex;
-            align-items: center;
-            gap: 1rem;
-            width: 100%;
-        }}
-
-        header[data-testid="stHeader"] [data-testid="stToolbar"] > div > :first-child {{
-            order: 0;
-            flex: 0 0 auto;
-        }}
-
-        header[data-testid="stHeader"] [data-testid="stToolbar"] > div::before {{
-            content: "{css_title}";
-            order: 1;
-            flex: 1 1 auto;
-            font-size: 1.45rem;
-            font-weight: 700;
-            color: var(--text-color, inherit);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            min-width: 0;
-        }}
-
-        header[data-testid="stHeader"] [data-testid="stToolbar"] > div > :last-child {{
-            order: 2;
-            flex: 0 0 auto;
-        }}
-        </style>
-        """
-    )
-
-
 def _render_chat_history(messages: list[dict[str, Any]], title: str) -> None:
-    _render_header_title(title)
+    render_header_title(title)
     inject_citation_styles()
     _inject_chat_alignment_styles()
     for msg_index, msg in enumerate(messages):

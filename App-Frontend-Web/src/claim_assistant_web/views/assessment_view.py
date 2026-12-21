@@ -27,6 +27,7 @@ from claim_assistant_web.helpers import (
     format_timestamp,
     record_correlation_id,
     render_api_error,
+    render_header_title,
     render_role_restriction_warning,
     status_badge_style,
 )
@@ -363,7 +364,7 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
                         render_api_error(res, "Submit failed")
         return
 
-    st.subheader("Claim lookup & preliminary assessment")
+    render_header_title("Claim lookup & preliminary assessment", truncate=False)
 
     claim_options = get_claim_options(role=role)
 
