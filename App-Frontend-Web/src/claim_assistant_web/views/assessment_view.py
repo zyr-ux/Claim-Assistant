@@ -81,8 +81,8 @@ def _effective_claim_status(
         if rev_status != "pending" and decision:
             if decision == "approve":
                 return "approved"
-            if decision == "override":
-                return "overridden"
+            if decision == "reject":
+                return "rejected"
             return decision
         if rev_status == "pending":
             return "under_review"

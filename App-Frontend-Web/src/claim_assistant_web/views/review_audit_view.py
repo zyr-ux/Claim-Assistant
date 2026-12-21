@@ -18,7 +18,7 @@ from claim_assistant_web.helpers import (
     status_badge_style,
 )
 
-VALID_DECISIONS = ["approve", "override", "request_more_information"]
+VALID_DECISIONS = ["approve", "reject", "request_more_information"]
 
 STATUS_FILTER_OPTIONS = ["pending", "completed", "all"]
 
@@ -199,7 +199,7 @@ def _render_reviewer_queue(role: str) -> None:
                             key=f"rev_id_{review_id}",
                         )
                     reason = st.text_area(
-                        "Reason (required for override)",
+                        "Reason (optional)",
                         placeholder="Provide justification...",
                         key=f"reason_{review_id}",
                     )
@@ -212,8 +212,6 @@ def _render_reviewer_queue(role: str) -> None:
 
                     if not decision:
                         st.warning("Please select a decision.")
-                    elif decision == "override" and not cleaned_reason:
-                        st.warning("Please provide a reason when overriding the AI recommendation.")
                     else:
                         res = submit_review_decision(
                             review_id=review_id,
