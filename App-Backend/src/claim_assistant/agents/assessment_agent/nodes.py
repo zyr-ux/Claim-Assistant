@@ -202,6 +202,7 @@ def finalize_assessment_node(state: ClaimAssessmentState) -> dict[str, Any]:
     policy_check = state.get("policy_check") or {}
     claim = state.get("claim") or {}
     coverage_result = str(policy_check.get("coverage_result", "needs_review"))
+    evidence_present = claim.get("evidence_present", [])
     missing_evidence = claim.get("evidence_missing", [])
 
     if coverage_result == "not_covered":
@@ -223,10 +224,16 @@ def finalize_assessment_node(state: ClaimAssessmentState) -> dict[str, Any]:
 
     summary, citations = filter_citations_by_answer(summary, citations)
 
+    evidence_findings = {
+        "evidence_present": evidence_present,
+        "evidence_missing": missing_evidence,
+    }
+
     return {
         "recommendation": recommendation,
         "summary": summary,
         "citations": citations,
+        "evidence_findings": evidence_findings,
         "events": ["specialists_completed"],
     }
 
