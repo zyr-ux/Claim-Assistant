@@ -3,6 +3,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from claim_assistant.api.main import create_app
@@ -10,6 +11,43 @@ from claim_assistant.api.main import create_app
 
 def _make_client() -> TestClient:
     return TestClient(create_app())
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "provider", "error_code"),
+    [
+        (
+            "/knowledge/query",
+            {"question": "What is the deductible?"},
+            "claim_assistant.agents.chat_agent.chat_graph.build_chat_model",
+            "QUERY_ERROR",
+        ),
+        (
+            "/claims/CLM-1001/preliminary-assessment",
+            {"thread_id": "provider-timeout", "stream": True},
+            "claim_assistant.agents.assessment_agent.nodes.build_chat_model",
+            "ASSESSMENT_ERROR",
+        ),
+    ],
+)
+def test_stream_ends_with_safe_failure_on_provider_timeout(
+    path: str,
+    body: dict[str, Any],
+    provider: str,
+    error_code: str,
+    monkeypatch: pytest.MonkeyPatch,
+    offline_llm: None,
+) -> None:
+    def time_out() -> Any:
+        raise TimeoutError("private upstream error")
+
+    monkeypatch.setattr(provider, time_out)
+    response = _make_client().post(path, json=body)
+    assert response.status_code == 200
+    events = [json.loads(line) for line in response.text.splitlines()]
+    assert [event for event in events if event["event"] == "failed"] == [events[-1]]
+    assert events[-1]["error_code"] == error_code
+    assert "private upstream error" not in response.text
 
 
 def test_health_and_correlation_id(monkeypatch: Any, tmp_path: Path) -> None:

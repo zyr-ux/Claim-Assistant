@@ -69,7 +69,7 @@ flowchart TD
 2. **Hybrid Retrieval ([`retrieval/`](./src/claim_assistant/retrieval/))**:
    - Combines dense vector similarity ([`dense.py`](./src/claim_assistant/retrieval/dense.py)) and BM25 lexical search ([`lexical.py`](./src/claim_assistant/retrieval/lexical.py)).
    - Merges ranked candidates with Reciprocal Rank Fusion ([`fusion.py`](./src/claim_assistant/retrieval/fusion.py), `k=60`) and enforces fail-closed role-based metadata filtering ([`filters.py`](./src/claim_assistant/retrieval/filters.py)).
-3. **In-Memory Caching ([`cache/`](./src/claim_assistant/cache/))**: Caches retrieval outputs in memory via [`retrieval_cache.py`](./src/claim_assistant/cache/retrieval_cache.py).
+3. **In-Memory Caching ([`cache/`](./src/claim_assistant/cache/))**: A bounded LRU caches query results, and lexical indexes are reused by collection, role, and source filters. Index writes invalidate the in-process caches.
 4. **Grounded Generation ([`rag/`](./src/claim_assistant/rag/))**: Generates answers strictly from retrieved context via Gemini ([`answer_generator.py`](./src/claim_assistant/rag/answer_generator.py)), extracts structured citations ([`citations.py`](./src/claim_assistant/rag/citations.py)), filters out unused chunks and renumbers inline `[1]`, `[2]` references sequentially (`filter_citations_by_answer`), and abstains when evidence is insufficient.
 
 ---
@@ -113,7 +113,7 @@ flowchart TD
 | `POST /claims/{claim_id}/submit-for-review` | Submits assessment for human review (idempotent) | [`routes/claims.py`](./src/claim_assistant/api/routes/claims.py) |
 | `GET /reviews` | Lists review requests (optional `status` filter) | [`routes/reviews.py`](./src/claim_assistant/api/routes/reviews.py) |
 | `GET /reviews/{review_id}` | Fetches review request details | [`routes/reviews.py`](./src/claim_assistant/api/routes/reviews.py) |
-| `POST /reviews/{review_id}/decision` | Records reviewer `approve`, `override` (with reason), or `request_more_information` | [`routes/reviews.py`](./src/claim_assistant/api/routes/reviews.py) |
+| `POST /reviews/{review_id}/decision` | Records reviewer `approve`, `reject`, or `request_more_information` | [`routes/reviews.py`](./src/claim_assistant/api/routes/reviews.py) |
 | `GET /cases/{case_id}/audit` | Returns the append-only audit timeline for a case | [`routes/audit.py`](./src/claim_assistant/api/routes/audit.py) |
 | `GET/POST /threads` | Lists recent chat/assessment threads or creates a new thread | [`routes/threads.py`](./src/claim_assistant/api/routes/threads.py) |
 | `GET/PATCH/DELETE /threads/{thread_id}` | Fetches, updates metadata for, or deletes a thread (and its checkpoint) | [`routes/threads.py`](./src/claim_assistant/api/routes/threads.py) |
@@ -125,7 +125,7 @@ flowchart TD
 
 ### Observability & Reliability
 
-The backend tracks requests end-to-end by propagating an `X-Correlation-Id` header and logging latency/status in [`api/main.py`](./src/claim_assistant/api/main.py). External model and service calls are wrapped in [`observability/tracing.py`](./src/claim_assistant/observability/tracing.py) with explicit timeouts, up to 2 transient retries, and a `citation_only_fallback` when Gemini is unavailable.
+The backend tracks requests end-to-end by propagating an `X-Correlation-Id` header and logging latency/status in [`api/main.py`](./src/claim_assistant/api/main.py). Gemini chat and embedding requests use a 15-second timeout per attempt and up to two SDK retries. Knowledge and assessment streams return a terminal `failed` event with a stable public error when a provider call fails.
 
 For workflow transparency, [`observability/progress_events.py`](./src/claim_assistant/observability/progress_events.py) converts LangGraph node updates into NDJSON stream events (`claim_loaded` through `review_required` / `completed` / `failed`), while [`observability/audit.py`](./src/claim_assistant/observability/audit.py) logs tool calls into the append-only `audit_events` SQLite table for `/cases/{case_id}/audit`.
 

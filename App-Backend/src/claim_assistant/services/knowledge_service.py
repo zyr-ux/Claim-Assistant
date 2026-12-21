@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any
 
 from claim_assistant.agents.orchestrator_agent.orchestrator_graph import run_orchestrator, stream_orchestrator
+from claim_assistant.config.logging_config import get_logger
 from claim_assistant.config.settings import CHROMA_COLLECTION_NAME
 from claim_assistant.ingestion.chunking import chunk_documents
 from claim_assistant.ingestion.indexer import index_documents, reindex_document
@@ -10,6 +11,8 @@ from claim_assistant.ingestion.loaders import load_documents
 from claim_assistant.ingestion.metadata import validate_metadata
 from claim_assistant.ingestion.normalizer import normalise_documents
 from claim_assistant.rag.chain import answer_knowledge_query
+
+logger = get_logger(__name__)
 
 
 def ingest_knowledge_corpus(
@@ -136,4 +139,5 @@ def stream_knowledge_base(
             allow_assessment=False,
         )
     except Exception as exc:
-        yield {"event": "failed", "error_code": "QUERY_ERROR", "error": str(exc)}
+        logger.warning("knowledge_stream_failed error=%s", type(exc).__name__)
+        yield {"event": "failed", "error_code": "QUERY_ERROR", "error": "The knowledge query could not be completed."}

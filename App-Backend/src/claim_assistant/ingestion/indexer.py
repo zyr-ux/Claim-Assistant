@@ -2,8 +2,6 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from langchain_google_genai import GoogleGenerativeAIEmbeddings
-
 from claim_assistant.cache.retrieval_cache import clear_retrieval_cache
 from claim_assistant.config.database import (
     chroma_write_lock,
@@ -11,7 +9,8 @@ from claim_assistant.config.database import (
     get_chroma_collection,
     reset_chroma_client,
 )
-from claim_assistant.config.settings import CHROMA_COLLECTION_NAME, CHROMA_DIR, GEMINI_EMBEDDING_MODEL
+from claim_assistant.config.genai import build_embeddings
+from claim_assistant.config.settings import CHROMA_COLLECTION_NAME, CHROMA_DIR
 from claim_assistant.schemas.documents import DocumentChunk
 
 _DEFAULT_BATCH_SIZE = 100
@@ -70,7 +69,7 @@ def index_documents(
 
     embedder = embeddings_client
     if embedder is None:
-        embedder = GoogleGenerativeAIEmbeddings(model=GEMINI_EMBEDDING_MODEL)
+        embedder = build_embeddings()
 
     ids: list[str] = []
     texts: list[str] = []
@@ -84,21 +83,22 @@ def index_documents(
     vectors = _embed_in_batches(embedder, texts)
 
     with chroma_write_lock(persist_dir=persist_dir):
-        if reset:
-            collection = _reset_collection(collection_name=collection_name, persist_dir=persist_dir)
-        else:
-            collection = get_chroma_collection(collection_name=collection_name, persist_dir=persist_dir)
+        try:
+            if reset:
+                collection = _reset_collection(collection_name=collection_name, persist_dir=persist_dir)
+            else:
+                collection = get_chroma_collection(collection_name=collection_name, persist_dir=persist_dir)
 
-        for start in range(0, len(ids), _DEFAULT_BATCH_SIZE):
-            end = start + _DEFAULT_BATCH_SIZE
-            collection.upsert(
-                ids=ids[start:end],
-                documents=texts[start:end],
-                metadatas=metadatas[start:end],
-                embeddings=vectors[start:end],
-            )
-
-    clear_retrieval_cache()
+            for start in range(0, len(ids), _DEFAULT_BATCH_SIZE):
+                end = start + _DEFAULT_BATCH_SIZE
+                collection.upsert(
+                    ids=ids[start:end],
+                    documents=texts[start:end],
+                    metadatas=metadatas[start:end],
+                    embeddings=vectors[start:end],
+                )
+        finally:
+            clear_retrieval_cache()
     return len(ids)
 
 
@@ -111,7 +111,10 @@ def reindex_document(
 ) -> int:
     with chroma_write_lock(persist_dir=persist_dir):
         collection = get_chroma_collection(collection_name=collection_name, persist_dir=persist_dir)
-        collection.delete(where={"document_id": document_id})
+        try:
+            collection.delete(where={"document_id": document_id})
+        finally:
+            clear_retrieval_cache()
 
     doc_chunks: list[DocumentChunk] = []
     for chunk in chunks:

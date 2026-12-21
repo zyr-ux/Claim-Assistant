@@ -1,10 +1,13 @@
 import re
+from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
 from claim_assistant.agents.react_loop import parse_tool_message_content
+from claim_assistant.config import database
 
 _GREETING_WORDS = {"hi", "hello", "hey", "thanks", "thank you", "help"}
 
@@ -184,14 +187,26 @@ def make_fake_chat_model(*args: Any, **kwargs: Any) -> FakeToolCallingLLM:
 @pytest.fixture
 def offline_llm(monkeypatch: Any) -> None:
     monkeypatch.setattr(
-        "claim_assistant.agents.orchestrator_agent.orchestrator_graph.ChatGoogleGenerativeAI",
+        "claim_assistant.agents.orchestrator_agent.orchestrator_graph.build_chat_model",
         make_fake_chat_model,
     )
     monkeypatch.setattr(
-        "claim_assistant.agents.chat_agent.chat_graph.ChatGoogleGenerativeAI",
+        "claim_assistant.agents.chat_agent.chat_graph.build_chat_model",
         make_fake_chat_model,
     )
     monkeypatch.setattr(
-        "claim_assistant.agents.assessment_agent.nodes.ChatGoogleGenerativeAI",
+        "claim_assistant.agents.assessment_agent.nodes.build_chat_model",
         make_fake_chat_model,
     )
+
+
+@pytest.fixture(autouse=True)
+def isolate_checkpoints(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
+    savers: dict[str, database.SqliteSaver] = {}
+    monkeypatch.setattr(database, "_CHECKPOINTERS", savers)
+    monkeypatch.setattr(database, "SQLITE_DB_PATH", tmp_path / "claim_assistant.db")
+    try:
+        yield
+    finally:
+        for saver in savers.values():
+            saver.conn.close()

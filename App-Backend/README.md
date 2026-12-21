@@ -50,8 +50,9 @@ Or run via Docker Compose from the repo root (`docker compose up --build`), whic
   sudo "$(which uv)" run App-Backend/scripts/reset_all.py
   ```
 - **Run unit tests**: `uv run pytest App-Backend/tests/unit`
-- **Run integration tests** *(requires `GEMINI_API_KEY`)*: `uv run pytest App-Backend/tests/integration`
-- **Run evaluation benchmarks** *(requires `GEMINI_API_KEY`)*: `uv run pytest App-Backend/tests/evaluation`
+- **Run integration tests**: `uv run pytest App-Backend/tests/integration`
+- **Run evaluation benchmarks**: `uv run pytest App-Backend/tests/evaluation`
+- **Run the full backend suite**: `uv run pytest App-Backend/tests` (no Gemini credentials needed)
 - **Lint & type-check**:
   ```powershell
   uv run ruff check App-Backend/src App-Backend/tests

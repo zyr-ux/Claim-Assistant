@@ -82,7 +82,7 @@ def test_answer_scorecard_faithfulness_and_abstention() -> None:
             class _Resp:
                 content = (
                     "Standard deductible is INR 2000 standard deductible and "
-                    "depreciation is 10 percent plastic parts [POL-005]."
+                    "depreciation is 10 percent plastic parts [1]."
                 )
 
             return _Resp()

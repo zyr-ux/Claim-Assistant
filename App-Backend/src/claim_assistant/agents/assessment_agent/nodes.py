@@ -2,7 +2,6 @@ from typing import Any
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
-from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.prebuilt import ToolNode
 from langgraph.types import interrupt
 
@@ -14,7 +13,7 @@ from claim_assistant.agents.react_loop import (
     parse_tool_message_content,
     should_continue_tools,
 )
-from claim_assistant.config.settings import GEMINI_CHAT_MODEL
+from claim_assistant.config.genai import build_chat_model
 from claim_assistant.rag.answer_generator import extract_text_content, format_context
 from claim_assistant.rag.citations import filter_citations_by_answer
 from claim_assistant.retrieval.retriever import hybrid_retrieve
@@ -84,7 +83,7 @@ def prepare_assessment_chat_node(state: ClaimAssessmentState) -> dict[str, Any]:
 
 
 def assessment_agent_node(state: ClaimAssessmentState) -> dict[str, Any]:
-    llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
+    llm = build_chat_model()
     tools = _build_assessment_tools(state.get("role", "claims_officer"))
     llm_with_tools = llm.bind_tools(tools)
     current_messages = list(state.get("lc_messages", []))
@@ -172,7 +171,7 @@ def route_assessment_tools(state: ClaimAssessmentState) -> str:
 
 
 def force_finalize_assessment_node(state: ClaimAssessmentState) -> dict[str, Any]:
-    llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
+    llm = build_chat_model()
     messages = list(state.get("lc_messages", []))
     messages.append(
         HumanMessage(

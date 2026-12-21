@@ -67,7 +67,7 @@ def test_tool_evaluation_suite_10_cases() -> None:
     assert unknown_policy["ok"] is False
 
 
-def test_graph_routing_8_scenarios(tmp_path: Path, monkeypatch: Any) -> None:
+def test_graph_routing_8_scenarios(tmp_path: Path, monkeypatch: Any, offline_llm: None) -> None:
     monkeypatch.setattr("claim_assistant.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
     scenarios_path = EVALUATION_DATA_DIR / "claim_workflow_scenarios.json"
     with scenarios_path.open("r", encoding="utf-8") as file:
@@ -78,14 +78,14 @@ def test_graph_routing_8_scenarios(tmp_path: Path, monkeypatch: Any) -> None:
     graph = build_claim_graph(checkpointer=MemorySaver())
 
     expected_recommendations = {
-        "AG-01": "needs_information",
-        "AG-02": "needs_review",
-        "AG-03": "needs_information",
-        "AG-04": "needs_review",
-        "AG-05": "needs_information",
-        "AG-06": "needs_review",
-        "AG-07": "needs_review",
-        "AG-08": "needs_information",
+        "AG-01": "request_more_information",
+        "AG-02": "reject",
+        "AG-03": "request_more_information",
+        "AG-04": "reject",
+        "AG-05": "request_more_information",
+        "AG-06": "reject",
+        "AG-07": "reject",
+        "AG-08": "request_more_information",
     }
 
     for scenario in scenarios:
@@ -121,7 +121,7 @@ def test_reliability_and_failure_5_cases(tmp_path: Path) -> None:
     assert bad_decision["ok"] is False
     assert bad_decision["error_code"] == "INVALID_DECISION"
 
-    missing_reason = submit_review_decision(
+    retired_decision = submit_review_decision(
         review_id="REV-NONE",
         thread_id="t-rel-3",
         decision="override",
@@ -129,8 +129,8 @@ def test_reliability_and_failure_5_cases(tmp_path: Path) -> None:
         reason="",
         db_path=db,
     )
-    assert missing_reason["ok"] is False
-    assert missing_reason["error_code"] == "REASON_REQUIRED"
+    assert retired_decision["ok"] is False
+    assert retired_decision["error_code"] == "INVALID_DECISION"
 
     rev_one = submit_claim_for_review(
         claim_id="CLM-1004",
@@ -152,7 +152,7 @@ def test_reliability_and_failure_5_cases(tmp_path: Path) -> None:
     assert rev_one["review"]["review_id"] == rev_two["review"]["review_id"]
 
 
-def test_end_to_end_clm_1004_verification(tmp_path: Path, monkeypatch: Any) -> None:
+def test_end_to_end_clm_1004_verification(tmp_path: Path, monkeypatch: Any, offline_llm: None) -> None:
     monkeypatch.setattr("claim_assistant.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
     db = tmp_path / "eval_clm_1004.db"
     graph = build_claim_graph(checkpointer=MemorySaver())
@@ -170,7 +170,7 @@ def test_end_to_end_clm_1004_verification(tmp_path: Path, monkeypatch: Any) -> N
     assert assessment["policy_check"]["coverage_result"] == "needs_review"
     assert assessment["estimate"]["ok"] is True
     assert assessment["estimate"]["total"] > 0
-    assert assessment["recommendation"] == "needs_information"
+    assert assessment["recommendation"] == "request_more_information"
 
     review = submit_claim_for_review(
         claim_id="CLM-1004",
