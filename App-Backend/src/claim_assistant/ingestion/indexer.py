@@ -31,6 +31,39 @@ def _embed_in_batches(embedder: Any, texts: list[str], batch_size: int = _DEFAUL
     return vectors
 
 
+def _prepare_chunks(chunks: list[DocumentChunk], embeddings_client: Any) -> dict[str, Any]:
+    unique_chunks = _deduplicate_chunks(chunks)
+    texts: list[str] = []
+    ids: list[str] = []
+    metadatas: list[dict[str, Any]] = []
+    for chunk in unique_chunks:
+        texts.append(chunk.text)
+        ids.append(chunk.chunk_id)
+        metadatas.append(chunk.metadata)
+    if embeddings_client is not None:
+        embedder = embeddings_client
+    else:
+        embedder = build_embeddings()
+    vectors = _embed_in_batches(embedder, texts)
+    if len(vectors) != len(unique_chunks):
+        raise ValueError("Embedding count does not match chunk count")
+    return {
+        "ids": ids,
+        "documents": texts,
+        "metadatas": metadatas,
+        "embeddings": vectors,
+    }
+
+
+def _upsert_batches(collection: Any, rows: dict[str, Any]) -> None:
+    for start in range(0, len(rows["ids"]), _DEFAULT_BATCH_SIZE):
+        end = start + _DEFAULT_BATCH_SIZE
+        batch_rows: dict[str, Any] = {}
+        for column, values in rows.items():
+            batch_rows[column] = values[start:end]
+        collection.upsert(**batch_rows)
+
+
 def _reset_collection(collection_name: str, persist_dir: Path | None) -> Any:
     target_dir = persist_dir
     if target_dir is None:
@@ -65,22 +98,7 @@ def index_documents(
     if not chunks:
         return 0
 
-    unique_chunks = _deduplicate_chunks(chunks)
-
-    embedder = embeddings_client
-    if embedder is None:
-        embedder = build_embeddings()
-
-    ids: list[str] = []
-    texts: list[str] = []
-    metadatas: list[dict[str, str | int]] = []
-    for chunk in unique_chunks:
-        ids.append(chunk.chunk_id)
-        texts.append(chunk.text)
-        metadatas.append(chunk.metadata)
-
-    # Compute embeddings before mutating Chroma so API failures leave the index intact.
-    vectors = _embed_in_batches(embedder, texts)
+    rows = _prepare_chunks(chunks, embeddings_client)
 
     with chroma_write_lock(persist_dir=persist_dir):
         try:
@@ -89,17 +107,10 @@ def index_documents(
             else:
                 collection = get_chroma_collection(collection_name=collection_name, persist_dir=persist_dir)
 
-            for start in range(0, len(ids), _DEFAULT_BATCH_SIZE):
-                end = start + _DEFAULT_BATCH_SIZE
-                collection.upsert(
-                    ids=ids[start:end],
-                    documents=texts[start:end],
-                    metadatas=metadatas[start:end],
-                    embeddings=vectors[start:end],
-                )
+            _upsert_batches(collection, rows)
         finally:
             clear_retrieval_cache()
-    return len(ids)
+    return len(rows["ids"])
 
 
 def reindex_document(
@@ -109,21 +120,34 @@ def reindex_document(
     persist_dir: Path | None = None,
     embeddings_client: Any = None,
 ) -> int:
-    with chroma_write_lock(persist_dir=persist_dir):
-        collection = get_chroma_collection(collection_name=collection_name, persist_dir=persist_dir)
-        try:
-            collection.delete(where={"document_id": document_id})
-        finally:
-            clear_retrieval_cache()
-
     doc_chunks: list[DocumentChunk] = []
     for chunk in chunks:
         if chunk.document_id == document_id:
             doc_chunks.append(chunk)
+    if not doc_chunks:
+        return 0
 
-    return index_documents(
-        chunks=doc_chunks,
-        collection_name=collection_name,
-        persist_dir=persist_dir,
-        embeddings_client=embeddings_client,
-    )
+    rows = _prepare_chunks(doc_chunks, embeddings_client)
+    with chroma_write_lock(persist_dir=persist_dir):
+        collection = get_chroma_collection(collection_name=collection_name, persist_dir=persist_dir)
+        original = collection.get(where={"document_id": document_id}, include=["documents", "metadatas", "embeddings"])
+        original_ids = set(original["ids"])
+        replacement_ids = set(rows["ids"])
+        stale_ids = sorted(original_ids - replacement_ids)
+        try:
+            _upsert_batches(collection, rows)
+            if stale_ids:
+                collection.delete(ids=stale_ids)
+        except Exception:
+            if original_ids:
+                old_rows: dict[str, Any] = {}
+                for column in rows:
+                    old_rows[column] = original[column]
+                _upsert_batches(collection, old_rows)
+            new_ids = sorted(replacement_ids - original_ids)
+            if new_ids:
+                collection.delete(ids=new_ids)
+            raise
+        finally:
+            clear_retrieval_cache()
+    return len(rows["ids"])

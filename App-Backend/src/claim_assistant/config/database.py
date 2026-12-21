@@ -14,6 +14,7 @@ from claim_assistant.config.settings import CHROMA_COLLECTION_NAME, CHROMA_DIR, 
 _CHROMA_CLIENTS: dict[str, Any] = {}
 _CHECKPOINTERS: dict[str, SqliteSaver] = {}
 _CHECKPOINTER_LOCK = threading.Lock()
+_SQLITE_SETUP_LOCK = threading.Lock()
 _WRITE_THREAD_LOCK = threading.Lock()
 
 
@@ -23,8 +24,14 @@ def get_sqlite_connection(db_path: Path | None = None) -> sqlite3.Connection:
         target = SQLITE_DB_PATH
     target.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(target), check_same_thread=False)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=5000")
+    try:
+        conn.execute("PRAGMA busy_timeout=5000")
+        with _SQLITE_SETUP_LOCK:
+            if conn.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+                conn.execute("PRAGMA journal_mode=WAL")
+    except Exception:
+        conn.close()
+        raise
     conn.row_factory = sqlite3.Row
     return conn
 

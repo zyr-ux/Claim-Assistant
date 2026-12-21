@@ -100,7 +100,7 @@ def test_graph_routing_8_scenarios(tmp_path: Path, monkeypatch: Any, offline_llm
         assert result["recommendation"] == expected_recommendations[scenario_id]
 
 
-def test_reliability_and_failure_5_cases(tmp_path: Path) -> None:
+def test_reliability_and_failure_5_cases(tmp_path: Path, monkeypatch: Any, offline_llm: None) -> None:
     db = tmp_path / "eval_reliability.db"
 
     bad_claim = assess_claim(claim_id=" ", thread_id="t-rel-1", db_path=db)
@@ -132,19 +132,21 @@ def test_reliability_and_failure_5_cases(tmp_path: Path) -> None:
     assert retired_decision["ok"] is False
     assert retired_decision["error_code"] == "INVALID_DECISION"
 
+    monkeypatch.setattr("claim_assistant.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
+    assessment = assess_claim("CLM-1004", "t-rel-4", db_path=db)
     rev_one = submit_claim_for_review(
         claim_id="CLM-1004",
         thread_id="t-rel-4",
-        ai_recommendation="needs_information",
-        summary="Missing police report",
+        ai_recommendation=assessment["recommendation"],
+        summary=assessment["summary"],
         idempotency_key="idem-rel-1004",
         db_path=db,
     )
     rev_two = submit_claim_for_review(
         claim_id="CLM-1004",
         thread_id="t-rel-4",
-        ai_recommendation="needs_information",
-        summary="Missing police report",
+        ai_recommendation=assessment["recommendation"],
+        summary=assessment["summary"],
         idempotency_key="idem-rel-1004",
         db_path=db,
     )
@@ -179,6 +181,7 @@ def test_end_to_end_clm_1004_verification(tmp_path: Path, monkeypatch: Any, offl
         summary=assessment["summary"],
         idempotency_key="idem-e2e-1004",
         db_path=db,
+        graph=graph,
     )
     assert review["ok"] is True
 

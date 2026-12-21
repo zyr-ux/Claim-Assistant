@@ -14,7 +14,7 @@ flowchart TD
 
     Chat -->|"Decides if/when to call tool (no tool for 'hi', RAG for policy/SOP)"| ChatTools["tool_search_knowledge (Hybrid RAG) + Citation Filter"]
 
-    Assess -->|"ToolNode loop + guards (max_steps, errors, duplicates)"| AssessTools["tool_get_claim_details / tool_lookup_policy_coverage / tool_calculate_repair_estimate / tool_search_knowledge"]
+    Assess -->|"Deterministic checks and bounded evidence search"| AssessTools["Claim, policy and estimate tools + tool_search_knowledge"]
     Assess -->|"when assessment ready"| HITL["human_review (LangGraph interrupt) -> SQLite Reviews & Audit"]
 ```
 
@@ -57,7 +57,7 @@ flowchart TD
   - LangGraph checkpoint tables managed lazily via `SqliteSaver` (`get_checkpointer()` in [`database.py`](./src/claim_assistant/config/database.py)).
   - `review_requests` (managed by [`review_repository.py`](./src/claim_assistant/repositories/review_repository.py), auto-created on first access).
   - `audit_events` (managed by [`audit_repository.py`](./src/claim_assistant/repositories/audit_repository.py), auto-created on first access).
-  - `threads` and `thread_messages` (managed by [`thread_repository.py`](./src/claim_assistant/repositories/thread_repository.py), auto-created on first access; deleting a thread also removes its LangGraph checkpoint).
+  - `threads` and `thread_messages` (managed by [`thread_repository.py`](./src/claim_assistant/repositories/thread_repository.py), auto-created on first access; deleting a thread removes its conversation checkpoint. Assessment runs have separate checkpoints so reviews retain their source).
 - **Seed Data ([`claims_repository.py`](./src/claim_assistant/repositories/claims_repository.py), [`policies_repository.py`](./src/claim_assistant/repositories/policies_repository.py))**: Reads synthetic claims and policies directly from [`data/seed_data/`](./data/seed_data/).
 - **Container Startup ([`compose.yaml`](../compose.yaml))**: Loads root `.env`, mounts `App-Backend/storage` and `App-Backend/data/chroma`, runs `ingest_all.py --if-empty` on boot, and starts `uvicorn` on port `8123` with a `/health` check.
 
@@ -87,7 +87,7 @@ flowchart TD
   - Binds `tool_search_knowledge` with `role`, `collection_name`, and default retrieval settings from trusted state so the LLM cannot override access control; skips retrieval for greetings/general chat and filters/renumbers used citations on finalization.
 - **Assessment Sub-Agent ([`assessment_agent/`](./src/claim_assistant/agents/assessment_agent/))**:
   - Non-deterministic ReAct loop (`prepare_assessment_chat` → `assessment_agent` ↔ `assessment_tools` → `force_finalize` / `finalize_assessment` → `route_after_assessment` → `human_review`) bounded by `max_steps=10` in `ClaimAssessmentState` ([`state.py`](./src/claim_assistant/agents/assessment_agent/state.py)) with persistent `SqliteSaver` keyed by `thread_id`.
-  - Binds four tools (`tool_get_claim_details`, `tool_lookup_policy_coverage`, `tool_calculate_repair_estimate`, and role-scoped `tool_search_knowledge`), computes the final recommendation (`ready_for_human_review`, `needs_information`, `needs_review`, or `claim_not_found`), and pauses at `human_review_node` via LangGraph `interrupt` ([`nodes.py`](./src/claim_assistant/agents/assessment_agent/nodes.py), [`routing.py`](./src/claim_assistant/agents/assessment_agent/routing.py), [`review_flow.py`](./src/claim_assistant/agents/assessment_agent/review_flow.py)).
+  - Loads the requested claim and computes coverage and the repair estimate before invoking the model. The model can search role-scoped evidence; Python computes the recommendation and pauses at `human_review_node` via LangGraph `interrupt` ([`nodes.py`](./src/claim_assistant/agents/assessment_agent/nodes.py), [`review_flow.py`](./src/claim_assistant/agents/assessment_agent/review_flow.py)).
 - **Deterministic Tools ([`tools/`](./src/claim_assistant/tools/))**: Pydantic-typed tools (`get_claim_details`, `lookup_policy_coverage`, `calculate_repair_estimate`, knowledge search) with LangChain `@tool` wrappers ([`tool_nodes.py`](./src/claim_assistant/tools/tool_nodes.py)).
 - **ADK Benchmark ([`adk_benchmark.py`](./src/claim_assistant/agents/adk_benchmark.py))**: Focused `google-adk` benchmark alongside the primary LangGraph workflows.
 
@@ -110,7 +110,7 @@ flowchart TD
 | `GET /claims` | Lists seeded claims | [`routes/claims.py`](./src/claim_assistant/api/routes/claims.py) |
 | `GET /claims/{claim_id}` | Fetches claim details | [`routes/claims.py`](./src/claim_assistant/api/routes/claims.py) |
 | `POST /claims/{claim_id}/preliminary-assessment` | Runs claim assessment (JSON or NDJSON `stream=true`) | [`routes/claims.py`](./src/claim_assistant/api/routes/claims.py) |
-| `POST /claims/{claim_id}/submit-for-review` | Submits assessment for human review (idempotent) | [`routes/claims.py`](./src/claim_assistant/api/routes/claims.py) |
+| `POST /claims/{claim_id}/submit-for-review` | Submits a paused assessment for review by its `assessment_id` (idempotent) | [`routes/claims.py`](./src/claim_assistant/api/routes/claims.py) |
 | `GET /reviews` | Lists review requests (optional `status` filter) | [`routes/reviews.py`](./src/claim_assistant/api/routes/reviews.py) |
 | `GET /reviews/{review_id}` | Fetches review request details | [`routes/reviews.py`](./src/claim_assistant/api/routes/reviews.py) |
 | `POST /reviews/{review_id}/decision` | Records reviewer `approve`, `reject`, or `request_more_information` | [`routes/reviews.py`](./src/claim_assistant/api/routes/reviews.py) |
@@ -124,6 +124,8 @@ flowchart TD
 ## 7. Observability & Testing
 
 ### Observability & Reliability
+
+Each assessment has its own graph run. The review stores the run, checkpoint, and interrupt IDs, and records the decision and audit event in one SQLite transaction before resuming the graph. If finalization fails, retrying the same decision can finish the review. Older pending reviews without a checkpoint link require a new assessment and submission.
 
 The backend tracks requests end-to-end by propagating an `X-Correlation-Id` header and logging latency/status in [`api/main.py`](./src/claim_assistant/api/main.py). Gemini chat and embedding requests use a 15-second timeout per attempt and up to two SDK retries. Knowledge and assessment streams return a terminal `failed` event with a stable public error when a provider call fails.
 

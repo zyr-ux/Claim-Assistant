@@ -17,8 +17,8 @@ ORCHESTRATOR_SYSTEM_PROMPT = (
     "distinguish between binding policy rules, SOP procedures, and historical case summaries, "
     "and if retrieved documents do not contain enough evidence, respond with: "
     "'Insufficient evidence in the available documents to answer this question.' "
-    "For specific motor claim assessments, use the claim, policy, estimate, and knowledge tools to gather all facts "
-    "and produce a clear, cited preliminary assessment."
+    "For specific motor claim assessments, use the supplied claim, policy, and estimate results "
+    "with the knowledge tool and produce a clear, cited preliminary assessment."
 )
 
 ORCHESTRATOR_ROUTING_PROMPT = (

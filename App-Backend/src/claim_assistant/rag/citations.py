@@ -3,7 +3,7 @@ from typing import Any
 
 from claim_assistant.schemas.assessment import Citation
 
-_CITATION_INDEX_PATTERN = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+_CITATION_INDEX_PATTERN = re.compile(r"[ \t]*\[(\d+(?:\s*,\s*\d+)*)\]")
 
 
 def _build_snippet(text: str, max_chars: int = 280) -> str:
@@ -48,9 +48,6 @@ def extract_citations(chunks: list[dict[str, Any]], start_index: int = 1) -> lis
 
 
 def filter_citations_by_answer(answer_text: str, citations: list[Any]) -> tuple[str, list[Any]]:
-    if not answer_text or not citations:
-        return answer_text, []
-
     citations_by_index: dict[int, Any] = {}
     for citation in citations:
         if isinstance(citation, dict):
@@ -61,17 +58,19 @@ def filter_citations_by_answer(answer_text: str, citations: list[Any]) -> tuple[
             citations_by_index[int(index_val)] = citation
 
     renumber_map: dict[int, int] = {}
-    next_index = 1
-    for match in _CITATION_INDEX_PATTERN.finditer(answer_text):
+    def _replace_marker(match: re.Match[str]) -> str:
+        rendered_parts: list[str] = []
         for raw_index in match.group(1).split(","):
-            old_index = int(raw_index.strip())
-            if old_index in citations_by_index and old_index not in renumber_map:
-                renumber_map[old_index] = next_index
-                next_index += 1
+            old_index = int(raw_index)
+            if old_index in citations_by_index:
+                new_index = renumber_map.setdefault(old_index, len(renumber_map) + 1)
+                rendered_parts.append(f"[{new_index}]")
+        if not rendered_parts:
+            return ""
+        leading_space = match.group(0).split("[", 1)[0]
+        return leading_space + "".join(rendered_parts)
 
-    if not renumber_map:
-        return answer_text, []
-
+    updated_text = _CITATION_INDEX_PATTERN.sub(_replace_marker, answer_text)
     renumbered_citations: list[Any] = []
     for old_index, new_index in renumber_map.items():
         citation = citations_by_index[old_index]
@@ -82,20 +81,4 @@ def filter_citations_by_answer(answer_text: str, citations: list[Any]) -> tuple[
         else:
             renumbered_citations.append(citation.model_copy(update={"index": new_index}))
 
-    def _replace_marker(match: re.Match[str]) -> str:
-        rendered_parts: list[str] = []
-        matched_any = False
-        for raw_index in match.group(1).split(","):
-            old_index = int(raw_index.strip())
-            new_index = renumber_map.get(old_index)
-            if new_index is None:
-                rendered_parts.append(f"[{old_index}]")
-            else:
-                matched_any = True
-                rendered_parts.append(f"[{new_index}]")
-        if not matched_any:
-            return match.group(0)
-        return "".join(rendered_parts)
-
-    updated_text = _CITATION_INDEX_PATTERN.sub(_replace_marker, answer_text)
     return updated_text, renumbered_citations

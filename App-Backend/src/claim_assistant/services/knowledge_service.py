@@ -47,6 +47,12 @@ def ingest_knowledge_corpus(
             persist_dir=persist_dir,
             embeddings_client=embeddings_client,
         )
+        if indexed_count == 0:
+            return {
+                "ok": False,
+                "error_code": "DOCUMENT_NOT_INDEXABLE",
+                "message": "No valid replacement chunks were found for this document.",
+            }
     else:
         indexed_count = index_documents(
             chunks=chunks,

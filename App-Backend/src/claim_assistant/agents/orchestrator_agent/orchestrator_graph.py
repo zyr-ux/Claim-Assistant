@@ -9,6 +9,7 @@ from langgraph.graph import END, START, StateGraph
 from typing_extensions import TypedDict
 
 from claim_assistant.agents.assessment_agent.assessment_graph import build_claim_graph
+from claim_assistant.agents.assessment_agent.review_flow import build_assessment_config
 from claim_assistant.agents.assessment_agent.state import build_initial_claim_state
 from claim_assistant.agents.chat_agent.chat_graph import build_chat_graph
 from claim_assistant.agents.guardrails import validate_user_input
@@ -177,7 +178,7 @@ def claim_agent_node(state: OrchestratorState) -> dict[str, Any]:
     )
     claim_result = claim_graph.invoke(
         initial_state,
-        config={"configurable": {"thread_id": thread_id}, "recursion_limit": 25},
+        config=build_assessment_config(10, thread_id=thread_id),
     )
     return {
         "result": claim_result,

@@ -91,6 +91,7 @@ def submit_for_review_endpoint(
         summary=body.summary,
         idempotency_key=body.idempotency_key,
         actor=role,
+        assessment_id=body.assessment_id,
     )
     raise_for_service_error(result)
     return result

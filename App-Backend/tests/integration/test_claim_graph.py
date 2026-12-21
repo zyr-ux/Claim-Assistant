@@ -52,6 +52,7 @@ def test_claim_graph_hitl_interrupt_and_resume(tmp_path: Path, monkeypatch: Any,
         summary=paused["summary"],
         idempotency_key="idem-clm-1001",
         db_path=db,
+        graph=graph,
     )
     resumed = resume_human_review(
         review_id=review["review_id"],

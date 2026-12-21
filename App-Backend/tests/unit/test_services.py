@@ -85,15 +85,19 @@ def test_query_knowledge_base_validation_and_abstain(monkeypatch: Any, offline_l
     assert redirected["citations"] == []
 
 
-def test_review_service_lifecycle(tmp_path: Path) -> None:
+def test_review_service_lifecycle(tmp_path: Path, monkeypatch: Any, offline_llm: None) -> None:
     db = tmp_path / "review_svc.db"
-    stub = _StubGraph()
+    def empty_retrieve(**_: Any) -> list[dict[str, Any]]:
+        return []
+
+    monkeypatch.setattr("claim_assistant.agents.assessment_agent.nodes.hybrid_retrieve", empty_retrieve)
+    assessment = assess_claim("CLM-1001", "t-rev-1", db_path=db)
 
     submitted = submit_claim_for_review(
         claim_id="CLM-1001",
         thread_id="t-rev-1",
-        ai_recommendation="ready_for_human_review",
-        summary="Ready",
+        ai_recommendation=assessment["recommendation"],
+        summary=assessment["summary"],
         idempotency_key="idem-1",
         db_path=db,
     )
@@ -108,7 +112,6 @@ def test_review_service_lifecycle(tmp_path: Path) -> None:
         thread_id="t-rev-1",
         decision="unknown",
         reviewer_id="rev-1",
-        graph=stub,
         db_path=db,
     )
     assert bad_decision["ok"] is False
@@ -119,13 +122,12 @@ def test_review_service_lifecycle(tmp_path: Path) -> None:
         thread_id="t-rev-1",
         decision="approve",
         reviewer_id="rev-1",
-        graph=stub,
         db_path=db,
     )
     assert resumed["ok"] is True
 
     timeline = get_case_audit_timeline("CLM-1001", db_path=db)
-    assert len(timeline) == 2
+    assert len(timeline) == 3
 
 
 class _StubEmbeddings:

@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Any
 
 from claim_assistant.agents.assessment_agent.assessment_graph import build_claim_graph
-from claim_assistant.agents.assessment_agent.review_flow import run_preliminary_assessment
+from claim_assistant.agents.assessment_agent.review_flow import build_assessment_config, run_preliminary_assessment
 from claim_assistant.agents.assessment_agent.state import build_initial_claim_state
 from claim_assistant.config.logging_config import get_logger
 from claim_assistant.observability.progress_events import map_graph_update_to_event
@@ -73,11 +73,16 @@ def stream_claim_assessment(
         role=role,
         max_steps=max_steps,
     )
-    config = {"configurable": {"thread_id": cleaned_thread_id}, "recursion_limit": max_steps * 2 + 6}
+    config = build_assessment_config(max_steps)
+    assessment_id = config["configurable"]["thread_id"]
     final_recommendation = ""
+    review_event = None
 
     try:
-        compiled = graph if graph is not None else build_claim_graph()
+        if graph is not None:
+            compiled = graph
+        else:
+            compiled = build_claim_graph(db_path=db_path)
         for update in compiled.stream(initial_state, config=config, stream_mode="updates"):
             for node_name, payload in update.items():
                 if node_name in ("prepare_assessment_chat", "assessment_agent", "force_finalize"):
@@ -89,15 +94,25 @@ def stream_claim_assessment(
                     event_info["update"] = payload
                 else:
                     event_info["update"] = {"status": event_info["event"]}
-                yield event_info
+                if node_name == "__interrupt__":
+                    event_info["update"]["assessment_id"] = assessment_id
+                    review_event = event_info
+                else:
+                    yield event_info
 
         append_audit_event(
             case_id=cleaned_claim_id,
             event_type="preliminary_assessment",
             actor=role,
-            details={"thread_id": cleaned_thread_id, "recommendation": final_recommendation},
+            details={
+                "thread_id": cleaned_thread_id,
+                "assessment_id": assessment_id,
+                "recommendation": final_recommendation,
+            },
             db_path=db_path,
         )
+        if review_event is not None:
+            yield review_event
     except Exception as exc:
         logger.warning("assessment_stream_failed error=%s", type(exc).__name__)
         yield {
