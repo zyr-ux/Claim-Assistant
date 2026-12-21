@@ -233,8 +233,36 @@ def _inject_chat_alignment_styles() -> None:
     )
 
 
-def _render_chat_history(messages: list[dict[str, Any]]) -> None:
-    st.subheader("Chat about policies and claims")
+def _render_header_title(title: str) -> None:
+    css_title = title.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").replace("\r", " ")
+    st.html(
+        f"""
+        <style>
+        header[data-testid="stHeader"] {{
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding-inline: 1rem;
+            gap: 1rem;
+        }}
+
+        header[data-testid="stHeader"]::before {{
+            content: "{css_title}";
+            font-size: 1.15rem;
+            font-weight: 600;
+            color: var(--text-color, inherit);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            min-width: 0;
+        }}
+        </style>
+        """
+    )
+
+
+def _render_chat_history(messages: list[dict[str, Any]], title: str) -> None:
+    _render_header_title(title)
     inject_citation_styles()
     _inject_chat_alignment_styles()
     for msg_index, msg in enumerate(messages):
@@ -338,7 +366,10 @@ def render_chat_view(thread: dict[str, Any], role: str) -> None:
     if not has_activity:
         prompt = _render_empty_chat(placeholder_text)
     else:
-        _render_chat_history(messages)
+        title = str(thread.get("title", "")).strip()
+        if not title:
+            title = "Chat about policies and claims"
+        _render_chat_history(messages, title=title)
         if thread_id and thread_id in pending_jobs:
             _poll_pending_chat(thread_id)
         prompt = st.chat_input(placeholder_text, disabled=thread_id in pending_jobs)
