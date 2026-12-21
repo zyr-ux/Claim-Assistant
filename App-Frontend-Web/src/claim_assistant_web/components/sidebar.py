@@ -213,6 +213,7 @@ def render_sidebar() -> str:
             icon=":material/chat:",
             width="stretch",
             type=nav_button_type(active_view, "chat"),
+            key="nav_chat",
             on_click=open_new_view,
             args=("chat",),
         )
@@ -221,6 +222,7 @@ def render_sidebar() -> str:
             icon=":material/assignment:",
             width="stretch",
             type=nav_button_type(active_view, "assessment"),
+            key="nav_assessment",
             on_click=open_new_view,
             args=("assessment",),
         )
@@ -229,6 +231,7 @@ def render_sidebar() -> str:
             icon=":material/fact_check:",
             width="stretch",
             type=nav_button_type(active_view, "review_audit"),
+            key="nav_review_audit",
             on_click=set_active_view,
             args=("review_audit",),
         )
