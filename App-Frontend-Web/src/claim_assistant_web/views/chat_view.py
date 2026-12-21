@@ -246,8 +246,15 @@ def _render_header_title(title: str) -> None:
             gap: 1rem;
         }}
 
+        header[data-testid="stHeader"] > * {{
+            flex: 0 0 auto;
+            width: auto;
+        }}
+
         header[data-testid="stHeader"]::before {{
             content: "{css_title}";
+            order: 1;
+            flex: 1 1 auto;
             font-size: 1.15rem;
             font-weight: 600;
             color: var(--text-color, inherit);
@@ -255,6 +262,10 @@ def _render_header_title(title: str) -> None:
             overflow: hidden;
             text-overflow: ellipsis;
             min-width: 0;
+        }}
+
+        header[data-testid="stHeader"] [data-testid="stToolbar"] {{
+            order: 2;
         }}
         </style>
         """
