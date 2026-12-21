@@ -213,9 +213,11 @@ def _inject_chat_alignment_styles() -> None:
         """
         <style>
         .stChatMessage:has([data-testid="stChatMessageAvatarUser"]) {
+            width: fit-content;
             max-width: 75%;
             margin-left: auto;
             padding: 0.75rem 1.25rem;
+            box-sizing: border-box;
         }
 
         [data-testid="stChatMessageAvatarUser"],
@@ -240,10 +242,7 @@ def _render_chat_history(messages: list[dict[str, Any]]) -> None:
         content = str(msg["content"])
         payload = msg.get("payload", {})
         message_key = str(msg.get("message_id") or msg_index)
-        msg_width = "stretch"
-        if sender == "user":
-            msg_width = "content"
-        with st.chat_message(sender, width=msg_width):
+        with st.chat_message(sender):
             if payload.get("is_error"):
                 _render_thinking_steps(
                     payload.get("steps", []),
