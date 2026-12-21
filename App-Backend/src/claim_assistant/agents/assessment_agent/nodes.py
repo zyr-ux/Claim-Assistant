@@ -190,7 +190,7 @@ def force_finalize_assessment_node(state: ClaimAssessmentState) -> dict[str, Any
 def finalize_assessment_node(state: ClaimAssessmentState) -> dict[str, Any]:
     if state.get("error") == "CLAIM_NOT_FOUND":
         return {
-            "recommendation": "claim_not_found",
+            "recommendation": "",
             "summary": f"Claim {state['claim_id']} was not found.",
             "citations": [],
             "events": ["failed:claim_not_found"],
@@ -205,11 +205,13 @@ def finalize_assessment_node(state: ClaimAssessmentState) -> dict[str, Any]:
     missing_evidence = claim.get("evidence_missing", [])
 
     if coverage_result == "not_covered":
-        recommendation = "needs_review"
+        recommendation = "reject"
     elif missing_evidence:
-        recommendation = "needs_information"
+        recommendation = "request_more_information"
+    elif coverage_result == "needs_review":
+        recommendation = "needs_review"
     else:
-        recommendation = "ready_for_human_review"
+        recommendation = "approve"
 
     summary = ""
     if lc_messages:

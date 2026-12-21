@@ -234,7 +234,7 @@ def test_claim_details_and_preliminary_assessment_routes(monkeypatch: Any, tmp_p
         json={"thread_id": "thr-real-1", "max_steps": 10, "stream": False},
     )
     assert assessed.status_code == 200
-    assert assessed.json()["recommendation"] == "ready_for_human_review"
+    assert assessed.json()["recommendation"] == "needs_review"
 
     streamed = client.post(
         "/claims/CLM-1001/preliminary-assessment",
@@ -346,12 +346,12 @@ def test_review_lifecycle_and_audit_routes(monkeypatch: Any, tmp_path: Path) -> 
     )
     assert officer_denied.status_code == 403
 
-    missing_reason = client.post(
+    invalid_decision = client.post(
         f"/reviews/{review_id}/decision",
         json={"decision": "override", "reviewer_id": "rev-1"},
         headers={"X-User-Role": "claims_reviewer"},
     )
-    assert missing_reason.status_code == 422
+    assert invalid_decision.status_code == 422
 
     approved = client.post(
         f"/reviews/{review_id}/decision",
@@ -369,26 +369,26 @@ def test_review_lifecycle_and_audit_routes(monkeypatch: Any, tmp_path: Path) -> 
     assert duplicate_decision.status_code == 409
     assert duplicate_decision.json()["error_code"] == "REVIEW_ALREADY_COMPLETED"
 
-    override_submit = client.post(
+    reject_submit = client.post(
         "/claims/CLM-1002/submit-for-review",
         json={
             "thread_id": "thr-1002",
-            "ai_recommendation": "ready_for_human_review",
+            "ai_recommendation": "needs_review",
             "summary": "Check bumper",
-            "idempotency_key": "idem-1002-override",
+            "idempotency_key": "idem-1002-reject",
         },
         headers={"X-User-Role": "claims_officer"},
     )
-    assert override_submit.status_code == 200
-    override_review_id = override_submit.json()["review"]["review_id"]
+    assert reject_submit.status_code == 200
+    reject_review_id = reject_submit.json()["review"]["review_id"]
 
-    overridden = client.post(
-        f"/reviews/{override_review_id}/decision",
-        json={"decision": "override", "reviewer_id": "rev-2", "reason": "Confirmed with surveyor"},
+    rejected = client.post(
+        f"/reviews/{reject_review_id}/decision",
+        json={"decision": "reject", "reviewer_id": "rev-2", "reason": "Confirmed with surveyor"},
         headers={"X-User-Role": "claims_reviewer"},
     )
-    assert overridden.status_code == 200
-    assert overridden.json()["review"]["decision"] == "override"
+    assert rejected.status_code == 200
+    assert rejected.json()["review"]["decision"] == "reject"
 
     missing_review = client.post(
         "/reviews/REV-UNKNOWN/decision",

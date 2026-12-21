@@ -25,7 +25,7 @@ def test_claim_graph_not_found(tmp_path: Path, monkeypatch: Any, offline_llm: No
         graph=graph,
         db_path=db,
     )
-    assert result["recommendation"] == "claim_not_found"
+    assert result["recommendation"] == ""
     assert result["error"] == "CLAIM_NOT_FOUND"
 
 
@@ -42,7 +42,7 @@ def test_claim_graph_hitl_interrupt_and_resume(tmp_path: Path, monkeypatch: Any,
         graph=graph,
         db_path=db,
     )
-    assert paused["recommendation"] == "ready_for_human_review"
+    assert paused["recommendation"] == "needs_review"
     assert paused["human_decision"] is None
 
     review = submit_for_human_review(
@@ -76,7 +76,7 @@ def test_claim_graph_default_checkpointer_and_no_overwrite(tmp_path: Path, monke
         thread_id=thread_id,
         db_path=db,
     )
-    assert paused["recommendation"] == "ready_for_human_review"
+    assert paused["recommendation"] == "needs_review"
 
     review = submit_for_human_review(
         claim_id="CLM-1001",
@@ -99,7 +99,7 @@ def test_claim_graph_default_checkpointer_and_no_overwrite(tmp_path: Path, monke
     duplicate = resume_human_review(
         review_id=review["review_id"],
         thread_id=thread_id,
-        decision="override",
+        decision="reject",
         reviewer_id="rev-02",
         reason="Should not overwrite",
         db_path=db,

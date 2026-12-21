@@ -81,9 +81,6 @@ def resume_human_review(
     graph: Any = None,
     db_path: Path | None = None,
 ) -> dict[str, Any]:
-    if decision == "override" and (reason is None or not reason.strip()):
-        return {"ok": False, "error_code": "REASON_REQUIRED", "message": "Override requires a reason"}
-
     existing = get_review_by_id(review_id=review_id, db_path=db_path)
     if existing is None:
         return {"ok": False, "error_code": "REVIEW_NOT_FOUND"}

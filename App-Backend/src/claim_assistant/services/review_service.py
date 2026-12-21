@@ -9,7 +9,7 @@ from claim_assistant.repositories.audit_repository import get_audit_timeline
 from claim_assistant.repositories.review_repository import get_review_by_id, list_reviews
 from claim_assistant.tools.claims import get_claim_details
 
-VALID_REVIEW_DECISIONS = {"approve", "override", "request_more_information"}
+VALID_REVIEW_DECISIONS = {"approve", "reject", "request_more_information"}
 
 
 def submit_claim_for_review(
@@ -59,7 +59,7 @@ def submit_review_decision(
         return {
             "ok": False,
             "error_code": "INVALID_DECISION",
-            "message": "decision must be approve, override, or request_more_information",
+            "message": "decision must be approve, reject, or request_more_information",
         }
 
     return resume_human_review(

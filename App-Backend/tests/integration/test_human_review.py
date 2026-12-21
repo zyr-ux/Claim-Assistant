@@ -30,7 +30,7 @@ def test_human_review_approve_branch(tmp_path: Path, monkeypatch: Any, offline_l
         graph=graph,
         db_path=db,
     )
-    assert paused["recommendation"] == "ready_for_human_review"
+    assert paused["recommendation"] == "needs_review"
     assert paused["human_decision"] is None
 
     review = submit_for_human_review(
@@ -57,12 +57,12 @@ def test_human_review_approve_branch(tmp_path: Path, monkeypatch: Any, offline_l
     assert timeline[2]["event_type"] == "review_decision"
 
 
-def test_human_review_override_branch_requires_reason(tmp_path: Path, monkeypatch: Any, offline_llm: None) -> None:
+def test_human_review_reject_branch(tmp_path: Path, monkeypatch: Any, offline_llm: None) -> None:
     del offline_llm
     monkeypatch.setattr("claim_assistant.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
-    db = tmp_path / "hitl_override.db"
+    db = tmp_path / "hitl_reject.db"
     graph = build_claim_graph(checkpointer=MemorySaver())
-    thread_id = "hitl-override-1001"
+    thread_id = "hitl-reject-1001"
 
     paused = run_preliminary_assessment(
         claim_id="CLM-1001",
@@ -75,36 +75,24 @@ def test_human_review_override_branch_requires_reason(tmp_path: Path, monkeypatc
         thread_id=thread_id,
         ai_recommendation=paused["recommendation"],
         summary=paused["summary"],
-        idempotency_key="idem-override-1001",
+        idempotency_key="idem-reject-1001",
         db_path=db,
     )
 
-    missing_reason = resume_human_review(
+    invalid_decision = resume_human_review(
         review_id=review["review_id"],
         thread_id=thread_id,
-        decision="override",
-        reviewer_id="rev-override-1",
-        reason="   ",
+        decision="reject",
+        reviewer_id="rev-reject-1",
+        reason="Rejected after senior reviewer inspection",
         graph=graph,
         db_path=db,
     )
-    assert missing_reason["ok"] is False
-    assert missing_reason["error_code"] == "REASON_REQUIRED"
-
-    resumed = resume_human_review(
-        review_id=review["review_id"],
-        thread_id=thread_id,
-        decision="override",
-        reviewer_id="rev-override-1",
-        reason="Approved after senior reviewer inspection",
-        graph=graph,
-        db_path=db,
-    )
-    assert resumed["ok"] is True
-    assert resumed["review"]["ai_recommendation"] == "ready_for_human_review"
-    assert resumed["review"]["decision"] == "override"
-    assert resumed["workflow_state"]["human_decision"]["decision"] == "override"
-    assert resumed["workflow_state"]["human_decision"]["reason"] == "Approved after senior reviewer inspection"
+    assert invalid_decision["ok"] is True
+    assert invalid_decision["review"]["ai_recommendation"] == "needs_review"
+    assert invalid_decision["review"]["decision"] == "reject"
+    assert invalid_decision["workflow_state"]["human_decision"]["decision"] == "reject"
+    assert invalid_decision["workflow_state"]["human_decision"]["reason"] == "Rejected after senior reviewer inspection"
 
 
 def test_human_review_request_more_information_and_idempotency(
