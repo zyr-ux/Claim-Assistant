@@ -1,3 +1,5 @@
+name: claim_assistant
+
 services:
   backend:
     image: claim_assistant:latest
@@ -34,8 +36,6 @@ services:
       - "8124:8124"
     env_file:
       - .env
-    volumes:
-      - ./App-Frontend-Web/storage:/app/App-Frontend-Web/storage
     command:
       [
         "streamlit",
