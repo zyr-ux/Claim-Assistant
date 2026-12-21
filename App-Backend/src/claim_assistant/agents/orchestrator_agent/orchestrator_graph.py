@@ -382,14 +382,12 @@ def stream_orchestrator(
             "retrieved_count": 0,
         }
         return
-    yield {"event": "step", "node": "input_guardrail", "label": "Checked input guardrails", "detail": ""}
 
     route_update = route_node(state)
     routed_to = str(route_update.get("route", "chat"))
     if route_update.get("claim_id"):
         state["claim_id"] = route_update["claim_id"]
     state["route"] = routed_to
-    yield {"event": "step", "node": "route", "label": f"Routed query to `{routed_to}`", "detail": ""}
 
     if routed_to == "claim_assessment":
         claim_update = claim_agent_node(state)
