@@ -254,8 +254,8 @@ def _render_header_title(title: str) -> None:
             content: "{css_title}";
             order: 1;
             flex: 1 1 auto;
-            font-size: 1.15rem;
-            font-weight: 600;
+            font-size: 1.45rem;
+            font-weight: 700;
             color: var(--text-color, inherit);
             white-space: nowrap;
             overflow: hidden;
