@@ -1,9 +1,9 @@
 from langchain_core.messages import ToolMessage
 
-from knowledge_hub.agents.react_loop import extract_chunks_and_citations_from_messages
-from knowledge_hub.rag.answer_generator import format_context
-from knowledge_hub.rag.citations import extract_citations, filter_citations_by_answer
-from knowledge_hub.rag.prompts import build_rag_prompt
+from claim_assistant.agents.react_loop import extract_chunks_and_citations_from_messages
+from claim_assistant.rag.answer_generator import format_context
+from claim_assistant.rag.citations import extract_citations, filter_citations_by_answer
+from claim_assistant.rag.prompts import build_rag_prompt
 
 
 def test_extract_citations_assigns_one_based_indices_and_word_boundary_snippets() -> None:

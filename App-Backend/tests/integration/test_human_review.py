@@ -3,13 +3,13 @@ from typing import Any
 
 from langgraph.checkpoint.memory import MemorySaver
 
-from knowledge_hub.agents.assessment_agent.assessment_graph import build_claim_graph
-from knowledge_hub.agents.assessment_agent.review_flow import (
+from claim_assistant.agents.assessment_agent.assessment_graph import build_claim_graph
+from claim_assistant.agents.assessment_agent.review_flow import (
     resume_human_review,
     run_preliminary_assessment,
     submit_for_human_review,
 )
-from knowledge_hub.repositories.audit_repository import get_audit_timeline
+from claim_assistant.repositories.audit_repository import get_audit_timeline
 
 
 def _stub_empty_retrieve(**kwargs: Any) -> list[dict[str, Any]]:
@@ -19,7 +19,7 @@ def _stub_empty_retrieve(**kwargs: Any) -> list[dict[str, Any]]:
 
 def test_human_review_approve_branch(tmp_path: Path, monkeypatch: Any, offline_llm: None) -> None:
     del offline_llm
-    monkeypatch.setattr("knowledge_hub.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
+    monkeypatch.setattr("claim_assistant.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
     db = tmp_path / "hitl_approve.db"
     graph = build_claim_graph(checkpointer=MemorySaver())
     thread_id = "hitl-approve-1001"
@@ -59,7 +59,7 @@ def test_human_review_approve_branch(tmp_path: Path, monkeypatch: Any, offline_l
 
 def test_human_review_override_branch_requires_reason(tmp_path: Path, monkeypatch: Any, offline_llm: None) -> None:
     del offline_llm
-    monkeypatch.setattr("knowledge_hub.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
+    monkeypatch.setattr("claim_assistant.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
     db = tmp_path / "hitl_override.db"
     graph = build_claim_graph(checkpointer=MemorySaver())
     thread_id = "hitl-override-1001"
@@ -111,7 +111,7 @@ def test_human_review_request_more_information_and_idempotency(
     tmp_path: Path, monkeypatch: Any, offline_llm: None
 ) -> None:
     del offline_llm
-    monkeypatch.setattr("knowledge_hub.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
+    monkeypatch.setattr("claim_assistant.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
     db = tmp_path / "hitl_info.db"
     graph = build_claim_graph(checkpointer=MemorySaver())
     thread_id = "hitl-info-1001"

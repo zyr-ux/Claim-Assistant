@@ -1,7 +1,7 @@
-from knowledge_hub.tools.claims import get_claim_details
-from knowledge_hub.tools.estimates import calculate_repair_estimate
-from knowledge_hub.tools.knowledge import search_knowledge
-from knowledge_hub.tools.policy import lookup_policy_coverage
+from claim_assistant.tools.claims import get_claim_details
+from claim_assistant.tools.estimates import calculate_repair_estimate
+from claim_assistant.tools.knowledge import search_knowledge
+from claim_assistant.tools.policy import lookup_policy_coverage
 
 
 def test_get_claim_details_normal_and_not_found() -> None:

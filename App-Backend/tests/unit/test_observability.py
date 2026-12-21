@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from knowledge_hub.observability.audit import get_case_audit_events, record_tool_audit_event
-from knowledge_hub.observability.progress_events import map_graph_update_to_event
-from knowledge_hub.observability.tracing import call_with_reliability, citation_only_fallback
+from claim_assistant.observability.audit import get_case_audit_events, record_tool_audit_event
+from claim_assistant.observability.progress_events import map_graph_update_to_event
+from claim_assistant.observability.tracing import call_with_reliability, citation_only_fallback
 
 
 def test_map_graph_update_to_event() -> None:

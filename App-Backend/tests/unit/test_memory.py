@@ -3,10 +3,10 @@ from typing import Any
 
 from langgraph.checkpoint.memory import MemorySaver
 
-from knowledge_hub.agents.chat_agent import chat_graph
-from knowledge_hub.rag.citations import Citation
-from knowledge_hub.repositories.audit_repository import append_audit_event, get_audit_timeline
-from knowledge_hub.repositories.review_repository import create_review_request
+from claim_assistant.agents.chat_agent import chat_graph
+from claim_assistant.rag.citations import Citation
+from claim_assistant.repositories.audit_repository import append_audit_event, get_audit_timeline
+from claim_assistant.repositories.review_repository import create_review_request
 
 
 def test_session_memory_isolation(monkeypatch: Any) -> None:

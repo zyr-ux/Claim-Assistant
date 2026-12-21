@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from knowledge_hub.api.main import create_app
+from claim_assistant.api.main import create_app
 
 
 def _make_client() -> TestClient:
@@ -27,8 +27,8 @@ def test_health_and_correlation_id(monkeypatch: Any, tmp_path: Path) -> None:
     def _stub_chroma() -> _StubCollection:
         return _StubCollection()
 
-    monkeypatch.setattr("knowledge_hub.api.main.get_sqlite_connection", _stub_sqlite)
-    monkeypatch.setattr("knowledge_hub.api.main.get_chroma_collection", _stub_chroma)
+    monkeypatch.setattr("claim_assistant.api.main.get_sqlite_connection", _stub_sqlite)
+    monkeypatch.setattr("claim_assistant.api.main.get_chroma_collection", _stub_chroma)
 
     client = _make_client()
     response = client.get("/health", headers={"X-Correlation-Id": "corr-123"})
@@ -47,8 +47,8 @@ def test_health_degraded_and_unhandled_error_envelope(monkeypatch: Any) -> None:
     def _broken_chroma() -> Any:
         raise RuntimeError("chroma down")
 
-    monkeypatch.setattr("knowledge_hub.api.main.get_sqlite_connection", _broken_sqlite)
-    monkeypatch.setattr("knowledge_hub.api.main.get_chroma_collection", _broken_chroma)
+    monkeypatch.setattr("claim_assistant.api.main.get_sqlite_connection", _broken_sqlite)
+    monkeypatch.setattr("claim_assistant.api.main.get_chroma_collection", _broken_chroma)
 
     client = _make_client()
     degraded = client.get("/health")
@@ -62,7 +62,7 @@ def test_health_degraded_and_unhandled_error_envelope(monkeypatch: Any) -> None:
         del document_id
         raise RuntimeError("secret connection string")
 
-    monkeypatch.setattr("knowledge_hub.api.routes.documents.ingest_knowledge_corpus", _crash_ingest)
+    monkeypatch.setattr("claim_assistant.api.routes.documents.ingest_knowledge_corpus", _crash_ingest)
     crash_client = TestClient(create_app(), raise_server_exceptions=False)
     err_res = crash_client.post("/documents/ingest")
     assert err_res.status_code == 500
@@ -78,7 +78,7 @@ def test_ingest_documents_route(monkeypatch: Any) -> None:
         captured["document_id"] = document_id
         return {"ok": True, "indexed_chunks": 12, "valid_documents": 3, "metadata_errors": []}
 
-    monkeypatch.setattr("knowledge_hub.api.routes.documents.ingest_knowledge_corpus", _stub_ingest)
+    monkeypatch.setattr("claim_assistant.api.routes.documents.ingest_knowledge_corpus", _stub_ingest)
 
     client = _make_client()
     res_all = client.post("/documents/ingest")
@@ -131,7 +131,7 @@ def test_knowledge_query_route_and_role_guard(monkeypatch: Any) -> None:
             "retrieved_count": 1,
         }
 
-    monkeypatch.setattr("knowledge_hub.api.routes.knowledge.stream_knowledge_base", _stub_stream)
+    monkeypatch.setattr("claim_assistant.api.routes.knowledge.stream_knowledge_base", _stub_stream)
 
     client = _make_client()
 
@@ -200,8 +200,8 @@ def test_claim_details_and_preliminary_assessment_routes(monkeypatch: Any, tmp_p
         del kwargs
         return []
 
-    monkeypatch.setattr("knowledge_hub.repositories.audit_repository.get_sqlite_connection", _temp_sqlite)
-    monkeypatch.setattr("knowledge_hub.agents.assessment_agent.nodes.hybrid_retrieve", _empty_retrieve)
+    monkeypatch.setattr("claim_assistant.repositories.audit_repository.get_sqlite_connection", _temp_sqlite)
+    monkeypatch.setattr("claim_assistant.agents.assessment_agent.nodes.hybrid_retrieve", _empty_retrieve)
 
     client = _make_client()
 
@@ -273,9 +273,9 @@ def test_review_lifecycle_and_audit_routes(monkeypatch: Any, tmp_path: Path) -> 
     def _stub_build_graph() -> _StubGraph:
         return _StubGraph()
 
-    monkeypatch.setattr("knowledge_hub.repositories.review_repository.get_sqlite_connection", _temp_sqlite)
-    monkeypatch.setattr("knowledge_hub.repositories.audit_repository.get_sqlite_connection", _temp_sqlite)
-    monkeypatch.setattr("knowledge_hub.agents.assessment_agent.review_flow.build_claim_graph", _stub_build_graph)
+    monkeypatch.setattr("claim_assistant.repositories.review_repository.get_sqlite_connection", _temp_sqlite)
+    monkeypatch.setattr("claim_assistant.repositories.audit_repository.get_sqlite_connection", _temp_sqlite)
+    monkeypatch.setattr("claim_assistant.agents.assessment_agent.review_flow.build_claim_graph", _stub_build_graph)
 
     client = _make_client()
 

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from knowledge_hub_web.thread_store import (
+from claim_assistant_web.thread_store import (
     append_thread_message,
     create_thread,
     delete_thread,

@@ -21,4 +21,4 @@ ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 8123 8124
 
-CMD ["uvicorn", "knowledge_hub.api.main:app", "--host", "0.0.0.0", "--port", "8123"]
+CMD ["uvicorn", "claim_assistant.api.main:app", "--host", "0.0.0.0", "--port", "8123"]

@@ -1,8 +1,8 @@
 import json
 from typing import Any
 
-from knowledge_hub.config.settings import EVALUATION_DATA_DIR
-from knowledge_hub.rag.answer_generator import generate_grounded_answer
+from claim_assistant.config.settings import EVALUATION_DATA_DIR
+from claim_assistant.rag.answer_generator import generate_grounded_answer
 
 
 def compute_citation_validity(citations: list[Any], supplied_chunks: list[dict[str, Any]]) -> float:

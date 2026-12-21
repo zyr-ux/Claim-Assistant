@@ -1,6 +1,6 @@
 from typing import Any
 
-from knowledge_hub.agents.guardrails import (
+from claim_assistant.agents.guardrails import (
     INSUFFICIENT_EVIDENCE_TEXT,
     MAX_PROMPT_LENGTH,
     apply_output_guardrails,
@@ -9,7 +9,7 @@ from knowledge_hub.agents.guardrails import (
     sanitize_source_types,
     validate_user_input,
 )
-from knowledge_hub.agents.orchestrator_agent.orchestrator_graph import run_orchestrator
+from claim_assistant.agents.orchestrator_agent.orchestrator_graph import run_orchestrator
 
 
 def test_validate_user_input_accepts_normal_prompt() -> None:

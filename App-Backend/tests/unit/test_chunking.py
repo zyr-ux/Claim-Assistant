@@ -1,7 +1,7 @@
-from knowledge_hub.ingestion.chunking import chunk_documents
-from knowledge_hub.ingestion.metadata import validate_metadata
-from knowledge_hub.ingestion.normalizer import normalise_documents
-from knowledge_hub.schemas.documents import RawDocument
+from claim_assistant.ingestion.chunking import chunk_documents
+from claim_assistant.ingestion.metadata import validate_metadata
+from claim_assistant.ingestion.normalizer import normalise_documents
+from claim_assistant.schemas.documents import RawDocument
 
 
 def test_normalise_and_chunk_deterministic_ids() -> None:

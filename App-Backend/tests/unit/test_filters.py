@@ -1,5 +1,5 @@
-from knowledge_hub.retrieval.filters import build_chroma_where_filter, filter_chunks_by_role_and_source
-from knowledge_hub.retrieval.fusion import reciprocal_rank_fusion
+from claim_assistant.retrieval.filters import build_chroma_where_filter, filter_chunks_by_role_and_source
+from claim_assistant.retrieval.fusion import reciprocal_rank_fusion
 
 
 def test_fail_closed_role_filter() -> None:

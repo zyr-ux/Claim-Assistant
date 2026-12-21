@@ -1,13 +1,13 @@
 from pathlib import Path
 
-from knowledge_hub.ingestion.indexer import index_documents, reindex_document
-from knowledge_hub.retrieval.retriever import hybrid_retrieve
-from knowledge_hub.schemas.documents import DocumentChunk
+from claim_assistant.ingestion.indexer import index_documents, reindex_document
+from claim_assistant.retrieval.retriever import hybrid_retrieve
+from claim_assistant.schemas.documents import DocumentChunk
 
 
 def test_chroma_index_and_hybrid_retrieve(tmp_path: Path) -> None:
     chroma_dir = tmp_path / "chroma"
-    collection_name = "test_knowledgehub_rag"
+    collection_name = "test_claim_assistant_rag"
     chunks = [
         DocumentChunk(
             chunk_id="POL-001-chunk-0",

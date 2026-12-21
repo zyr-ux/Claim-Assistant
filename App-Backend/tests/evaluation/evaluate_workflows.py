@@ -4,20 +4,20 @@ from typing import Any
 
 from langgraph.checkpoint.memory import MemorySaver
 
-from knowledge_hub.agents.assessment_agent.assessment_graph import build_claim_graph
-from knowledge_hub.agents.assessment_agent.review_flow import run_preliminary_assessment
-from knowledge_hub.config.settings import EVALUATION_DATA_DIR
-from knowledge_hub.services.claim_service import assess_claim
-from knowledge_hub.services.knowledge_service import query_knowledge_base
-from knowledge_hub.services.review_service import (
+from claim_assistant.agents.assessment_agent.assessment_graph import build_claim_graph
+from claim_assistant.agents.assessment_agent.review_flow import run_preliminary_assessment
+from claim_assistant.config.settings import EVALUATION_DATA_DIR
+from claim_assistant.services.claim_service import assess_claim
+from claim_assistant.services.knowledge_service import query_knowledge_base
+from claim_assistant.services.review_service import (
     get_case_audit_timeline,
     submit_claim_for_review,
     submit_review_decision,
 )
-from knowledge_hub.tools.claims import get_claim_details
-from knowledge_hub.tools.estimates import calculate_repair_estimate
-from knowledge_hub.tools.knowledge import search_knowledge
-from knowledge_hub.tools.policy import lookup_policy_coverage
+from claim_assistant.tools.claims import get_claim_details
+from claim_assistant.tools.estimates import calculate_repair_estimate
+from claim_assistant.tools.knowledge import search_knowledge
+from claim_assistant.tools.policy import lookup_policy_coverage
 
 
 def _stub_empty_retrieve(**kwargs: Any) -> list[dict[str, Any]]:
@@ -68,7 +68,7 @@ def test_tool_evaluation_suite_10_cases() -> None:
 
 
 def test_graph_routing_8_scenarios(tmp_path: Path, monkeypatch: Any) -> None:
-    monkeypatch.setattr("knowledge_hub.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
+    monkeypatch.setattr("claim_assistant.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
     scenarios_path = EVALUATION_DATA_DIR / "claim_workflow_scenarios.json"
     with scenarios_path.open("r", encoding="utf-8") as file:
         scenarios = json.load(file)
@@ -153,7 +153,7 @@ def test_reliability_and_failure_5_cases(tmp_path: Path) -> None:
 
 
 def test_end_to_end_clm_1004_verification(tmp_path: Path, monkeypatch: Any) -> None:
-    monkeypatch.setattr("knowledge_hub.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
+    monkeypatch.setattr("claim_assistant.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
     db = tmp_path / "eval_clm_1004.db"
     graph = build_claim_graph(checkpointer=MemorySaver())
     thread_id = "e2e-clm-1004"

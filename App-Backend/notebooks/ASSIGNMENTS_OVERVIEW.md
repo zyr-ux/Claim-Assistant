@@ -1,6 +1,6 @@
-# KnowledgeHub Assignments Index (Days 32–40)
+# Claim Assistant Assignments Index (Days 32–40)
 
-This index links to each day's assignment overview document and directory, and summarizes the **winning approach** to carry forward into the **KnowledgeHub Incremental Project**.
+This index links to each day's assignment overview document and directory, and summarizes the **winning approach** to carry forward into the **Claim Assistant Incremental Project**.
 
 ## Daily Assignments Index
 
@@ -20,7 +20,7 @@ This index links to each day's assignment overview document and directory, and s
 
 ## Conclusion & Winning Approach for the Incremental Project
 
-To build the **KnowledgeHub** incremental project cleanly and reliably, the winning architecture combines the strongest patterns validated in the notebooks:
+To build the **Claim Assistant** incremental project cleanly and reliably, the winning architecture combines the strongest patterns validated in the notebooks:
 
 1. **Retrieval & Ingestion (Days 32–34):**
    - Use **recursive/semantic chunking** with **normalized metadata** and persistent **Chroma/FAISS** storage.

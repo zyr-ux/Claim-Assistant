@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from knowledge_hub.cache.retrieval_cache import (
+from claim_assistant.cache.retrieval_cache import (
     CORPUS_CACHE,
     RETRIEVAL_CACHE,
     clear_retrieval_cache,

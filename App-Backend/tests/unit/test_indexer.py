@@ -3,14 +3,14 @@ from typing import Any
 
 import pytest
 
-from knowledge_hub.config.database import (
+from claim_assistant.config.database import (
     chroma_write_lock,
     get_chroma_client,
     get_chroma_collection,
     reset_chroma_client,
 )
-from knowledge_hub.ingestion.indexer import index_documents
-from knowledge_hub.schemas.documents import DocumentChunk
+from claim_assistant.ingestion.indexer import index_documents
+from claim_assistant.schemas.documents import DocumentChunk
 
 
 class _StubEmbeddings:

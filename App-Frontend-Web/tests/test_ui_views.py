@@ -5,12 +5,12 @@ from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
 
-from knowledge_hub_web import cache
-from knowledge_hub_web.components.citations import format_inline_citations
-from knowledge_hub_web.thread_store import append_thread_message, create_thread
-from knowledge_hub_web.views.chat_view import _resolve_future_result, _run_streaming_chat_job
+from claim_assistant_web import cache
+from claim_assistant_web.components.citations import format_inline_citations
+from claim_assistant_web.thread_store import append_thread_message, create_thread
+from claim_assistant_web.views.chat_view import _resolve_future_result, _run_streaming_chat_job
 
-APP_PATH = str(Path(__file__).resolve().parents[1] / "src" / "knowledge_hub_web" / "app.py")
+APP_PATH = str(Path(__file__).resolve().parents[1] / "src" / "claim_assistant_web" / "app.py")
 
 
 def test_cache_does_not_cache_error_responses(monkeypatch: Any) -> None:
@@ -36,14 +36,14 @@ def test_cache_does_not_cache_error_responses(monkeypatch: Any) -> None:
 
 
 def test_app_renders_and_assessment_presets_work(tmp_path: Path, monkeypatch: Any) -> None:
-    db_path = tmp_path / "ui_threads.db"
-    monkeypatch.setattr("knowledge_hub_web.thread_store.UI_DB_PATH", db_path)
+    db_path = tmp_path / "threads_history.db"
+    monkeypatch.setattr("claim_assistant_web.thread_store.UI_DB_PATH", db_path)
     create_thread(mode="assessment", role="claims_officer", title="Saved Assessment", db_path=db_path)
 
     with (
-        patch("knowledge_hub_web.cache.check_health", return_value={"ok": True, "status": "ok"}),
+        patch("claim_assistant_web.cache.check_health", return_value={"ok": True, "status": "ok"}),
         patch(
-            "knowledge_hub_web.cache.list_claims",
+            "claim_assistant_web.cache.list_claims",
             return_value={
                 "ok": True,
                 "claims": [
@@ -54,7 +54,7 @@ def test_app_renders_and_assessment_presets_work(tmp_path: Path, monkeypatch: An
             },
         ),
         patch(
-            "knowledge_hub_web.cache.get_claim",
+            "claim_assistant_web.cache.get_claim",
             return_value={
                 "ok": True,
                 "policy_number": "POL-001",
@@ -87,8 +87,8 @@ def test_app_renders_and_assessment_presets_work(tmp_path: Path, monkeypatch: An
 
 
 def test_assessment_view_renders_saved_assessment_results(tmp_path: Path, monkeypatch: Any) -> None:
-    db_path = tmp_path / "ui_threads.db"
-    monkeypatch.setattr("knowledge_hub_web.thread_store.UI_DB_PATH", db_path)
+    db_path = tmp_path / "threads_history.db"
+    monkeypatch.setattr("claim_assistant_web.thread_store.UI_DB_PATH", db_path)
     created = create_thread(
         mode="assessment",
         role="claims_officer",
@@ -137,13 +137,13 @@ def test_assessment_view_renders_saved_assessment_results(tmp_path: Path, monkey
     )
 
     with (
-        patch("knowledge_hub_web.cache.check_health", return_value={"ok": True, "status": "ok"}),
+        patch("claim_assistant_web.cache.check_health", return_value={"ok": True, "status": "ok"}),
         patch(
-            "knowledge_hub_web.cache.list_claims",
+            "claim_assistant_web.cache.list_claims",
             return_value={"ok": True, "claims": [{"claim_id": "CLM-1004"}]},
         ),
         patch(
-            "knowledge_hub_web.cache.list_reviews",
+            "claim_assistant_web.cache.list_reviews",
             return_value={
                 "ok": True,
                 "reviews": [
@@ -157,7 +157,7 @@ def test_assessment_view_renders_saved_assessment_results(tmp_path: Path, monkey
             },
         ),
         patch(
-            "knowledge_hub_web.cache.get_claim",
+            "claim_assistant_web.cache.get_claim",
             return_value={
                 "ok": True,
                 "policy_number": "POLICY-5004",
@@ -194,8 +194,8 @@ def test_assessment_view_renders_saved_assessment_results(tmp_path: Path, monkey
 
 
 def test_reviewer_queue_restricted_to_claims_reviewer(tmp_path: Path, monkeypatch: Any) -> None:
-    db_path = tmp_path / "ui_threads.db"
-    monkeypatch.setattr("knowledge_hub_web.thread_store.UI_DB_PATH", db_path)
+    db_path = tmp_path / "threads_history.db"
+    monkeypatch.setattr("claim_assistant_web.thread_store.UI_DB_PATH", db_path)
 
     sample_reviews = {
         "ok": True,
@@ -213,10 +213,10 @@ def test_reviewer_queue_restricted_to_claims_reviewer(tmp_path: Path, monkeypatc
     }
 
     with (
-        patch("knowledge_hub_web.cache.check_health", return_value={"ok": True, "status": "ok"}),
-        patch("knowledge_hub_web.cache.list_reviews", return_value=sample_reviews),
-        patch("knowledge_hub_web.cache.list_claims", return_value={"ok": True, "claims": [{"claim_id": "CLM-1002"}]}),
-        patch("knowledge_hub_web.cache.get_case_audit", return_value={"ok": True, "events": []}),
+        patch("claim_assistant_web.cache.check_health", return_value={"ok": True, "status": "ok"}),
+        patch("claim_assistant_web.cache.list_reviews", return_value=sample_reviews),
+        patch("claim_assistant_web.cache.list_claims", return_value={"ok": True, "claims": [{"claim_id": "CLM-1002"}]}),
+        patch("claim_assistant_web.cache.get_case_audit", return_value={"ok": True, "events": []}),
     ):
         at = AppTest.from_file(APP_PATH, default_timeout=10).run()
         at.sidebar.button[2].click().run()
@@ -252,14 +252,14 @@ def test_reviewer_queue_restricted_to_claims_reviewer(tmp_path: Path, monkeypatc
 
 
 def test_assessment_view_restricted_to_claims_officer(tmp_path: Path, monkeypatch: Any) -> None:
-    db_path = tmp_path / "ui_threads.db"
-    monkeypatch.setattr("knowledge_hub_web.thread_store.UI_DB_PATH", db_path)
+    db_path = tmp_path / "threads_history.db"
+    monkeypatch.setattr("claim_assistant_web.thread_store.UI_DB_PATH", db_path)
 
     with (
-        patch("knowledge_hub_web.cache.check_health", return_value={"ok": True, "status": "ok"}),
-        patch("knowledge_hub_web.cache.list_claims", return_value={"ok": True, "claims": [{"claim_id": "CLM-1004"}]}),
+        patch("claim_assistant_web.cache.check_health", return_value={"ok": True, "status": "ok"}),
+        patch("claim_assistant_web.cache.list_claims", return_value={"ok": True, "claims": [{"claim_id": "CLM-1004"}]}),
         patch(
-            "knowledge_hub_web.cache.get_claim",
+            "claim_assistant_web.cache.get_claim",
             return_value={
                 "ok": True,
                 "policy_number": "POL-001",
@@ -288,8 +288,8 @@ def test_assessment_view_restricted_to_claims_officer(tmp_path: Path, monkeypatc
 
 def test_assessment_view_renders_completed_human_review_decision(tmp_path: Path, monkeypatch: Any) -> None:
     cache.invalidate_review_caches()
-    db_path = tmp_path / "ui_threads.db"
-    monkeypatch.setattr("knowledge_hub_web.thread_store.UI_DB_PATH", db_path)
+    db_path = tmp_path / "threads_history.db"
+    monkeypatch.setattr("claim_assistant_web.thread_store.UI_DB_PATH", db_path)
     created = create_thread(
         mode="assessment",
         role="claims_officer",
@@ -319,10 +319,10 @@ def test_assessment_view_renders_completed_human_review_decision(tmp_path: Path,
     )
 
     with (
-        patch("knowledge_hub_web.cache.check_health", return_value={"ok": True, "status": "ok"}),
-        patch("knowledge_hub_web.cache.list_claims", return_value={"ok": True, "claims": [{"claim_id": "CLM-1002"}]}),
+        patch("claim_assistant_web.cache.check_health", return_value={"ok": True, "status": "ok"}),
+        patch("claim_assistant_web.cache.list_claims", return_value={"ok": True, "claims": [{"claim_id": "CLM-1002"}]}),
         patch(
-            "knowledge_hub_web.cache.list_reviews",
+            "claim_assistant_web.cache.list_reviews",
             return_value={
                 "ok": True,
                 "reviews": [
@@ -339,7 +339,7 @@ def test_assessment_view_renders_completed_human_review_decision(tmp_path: Path,
             },
         ),
         patch(
-            "knowledge_hub_web.cache.get_claim",
+            "claim_assistant_web.cache.get_claim",
             return_value={
                 "ok": True,
                 "policy_number": "POLICY-5002",
@@ -440,8 +440,8 @@ def test_resolve_future_result_handles_worker_exception() -> None:
 
 
 def test_chat_view_renders_inline_superscript_citations(tmp_path: Path, monkeypatch: Any) -> None:
-    db_path = tmp_path / "ui_threads.db"
-    monkeypatch.setattr("knowledge_hub_web.thread_store.UI_DB_PATH", db_path)
+    db_path = tmp_path / "threads_history.db"
+    monkeypatch.setattr("claim_assistant_web.thread_store.UI_DB_PATH", db_path)
     created = create_thread(mode="chat", role="claims_officer", title="Policy Chat", db_path=db_path)
     thread_id = str(created["thread_id"])
     append_thread_message(
@@ -463,7 +463,7 @@ def test_chat_view_renders_inline_superscript_citations(tmp_path: Path, monkeypa
         db_path=db_path,
     )
 
-    with patch("knowledge_hub_web.cache.check_health", return_value={"ok": True, "status": "ok"}):
+    with patch("claim_assistant_web.cache.check_health", return_value={"ok": True, "status": "ok"}):
         at = AppTest.from_file(APP_PATH, default_timeout=10).run()
         at.sidebar.button(key=f"open_{thread_id}").click().run()
         assert not at.exception
@@ -491,7 +491,7 @@ def test_run_streaming_chat_job_collects_steps_and_handles_failure(monkeypatch: 
             "correlation_id": "corr-1",
         }
 
-    monkeypatch.setattr("knowledge_hub_web.views.chat_view.stream_knowledge_query", _ok_stream)
+    monkeypatch.setattr("claim_assistant_web.views.chat_view.stream_knowledge_query", _ok_stream)
     steps: list[dict[str, str]] = []
     res = _run_streaming_chat_job(
         question="Is glass covered?",
@@ -513,7 +513,7 @@ def test_run_streaming_chat_job_collects_steps_and_handles_failure(monkeypatch: 
         yield {"event": "step", "label": "Checked input guardrails", "detail": ""}
         yield {"event": "failed", "error_code": "CONNECTION_ERROR", "error": "offline"}
 
-    monkeypatch.setattr("knowledge_hub_web.views.chat_view.stream_knowledge_query", _fail_stream)
+    monkeypatch.setattr("claim_assistant_web.views.chat_view.stream_knowledge_query", _fail_stream)
     fail_res = _run_streaming_chat_job(
         question="Is glass covered?",
         role="claims_officer",
@@ -530,8 +530,8 @@ def test_run_streaming_chat_job_collects_steps_and_handles_failure(monkeypatch: 
 
 
 def test_chat_view_renders_saved_thinking_steps(tmp_path: Path, monkeypatch: Any) -> None:
-    db_path = tmp_path / "ui_threads.db"
-    monkeypatch.setattr("knowledge_hub_web.thread_store.UI_DB_PATH", db_path)
+    db_path = tmp_path / "threads_history.db"
+    monkeypatch.setattr("claim_assistant_web.thread_store.UI_DB_PATH", db_path)
     created = create_thread(mode="chat", role="claims_officer", title="Tool Steps Chat", db_path=db_path)
     thread_id = str(created["thread_id"])
     append_thread_message(
@@ -549,7 +549,7 @@ def test_chat_view_renders_saved_thinking_steps(tmp_path: Path, monkeypatch: Any
         db_path=db_path,
     )
 
-    with patch("knowledge_hub_web.cache.check_health", return_value={"ok": True, "status": "ok"}):
+    with patch("claim_assistant_web.cache.check_health", return_value={"ok": True, "status": "ok"}):
         at = AppTest.from_file(APP_PATH, default_timeout=10).run()
         at.sidebar.button(key=f"open_{thread_id}").click().run()
         assert not at.exception

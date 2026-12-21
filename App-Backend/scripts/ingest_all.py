@@ -1,14 +1,14 @@
 import sys
 
-from knowledge_hub.config.database import get_chroma_collection
-from knowledge_hub.config.logging_config import get_logger
-from knowledge_hub.ingestion.chunking import chunk_documents
-from knowledge_hub.ingestion.indexer import index_documents
-from knowledge_hub.ingestion.loaders import load_documents
-from knowledge_hub.ingestion.metadata import validate_metadata
-from knowledge_hub.ingestion.normalizer import normalise_documents
-from knowledge_hub.repositories.claims_repository import load_all_claims
-from knowledge_hub.schemas.documents import RawDocument
+from claim_assistant.config.database import get_chroma_collection
+from claim_assistant.config.logging_config import get_logger
+from claim_assistant.ingestion.chunking import chunk_documents
+from claim_assistant.ingestion.indexer import index_documents
+from claim_assistant.ingestion.loaders import load_documents
+from claim_assistant.ingestion.metadata import validate_metadata
+from claim_assistant.ingestion.normalizer import normalise_documents
+from claim_assistant.repositories.claims_repository import load_all_claims
+from claim_assistant.schemas.documents import RawDocument
 
 logger = get_logger(__name__)
 

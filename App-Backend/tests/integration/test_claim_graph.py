@@ -1,8 +1,8 @@
 from pathlib import Path
 from typing import Any
 
-from knowledge_hub.agents.assessment_agent.assessment_graph import build_claim_graph
-from knowledge_hub.agents.assessment_agent.review_flow import (
+from claim_assistant.agents.assessment_agent.assessment_graph import build_claim_graph
+from claim_assistant.agents.assessment_agent.review_flow import (
     resume_human_review,
     run_preliminary_assessment,
     submit_for_human_review,
@@ -16,7 +16,7 @@ def _stub_empty_retrieve(**kwargs: Any) -> list[dict[str, Any]]:
 
 def test_claim_graph_not_found(tmp_path: Path, monkeypatch: Any, offline_llm: None) -> None:
     del offline_llm
-    monkeypatch.setattr("knowledge_hub.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
+    monkeypatch.setattr("claim_assistant.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
     db = tmp_path / "test_kh.db"
     graph = build_claim_graph()
     result = run_preliminary_assessment(
@@ -31,7 +31,7 @@ def test_claim_graph_not_found(tmp_path: Path, monkeypatch: Any, offline_llm: No
 
 def test_claim_graph_hitl_interrupt_and_resume(tmp_path: Path, monkeypatch: Any, offline_llm: None) -> None:
     del offline_llm
-    monkeypatch.setattr("knowledge_hub.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
+    monkeypatch.setattr("claim_assistant.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
     db = tmp_path / "test_kh.db"
     graph = build_claim_graph()
     thread_id = "thread-clm-1001"
@@ -67,7 +67,7 @@ def test_claim_graph_hitl_interrupt_and_resume(tmp_path: Path, monkeypatch: Any,
 
 def test_claim_graph_default_checkpointer_and_no_overwrite(tmp_path: Path, monkeypatch: Any, offline_llm: None) -> None:
     del offline_llm
-    monkeypatch.setattr("knowledge_hub.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
+    monkeypatch.setattr("claim_assistant.agents.assessment_agent.nodes.hybrid_retrieve", _stub_empty_retrieve)
     db = tmp_path / "test_kh_default.db"
     thread_id = "thread-default-cp-1001"
 

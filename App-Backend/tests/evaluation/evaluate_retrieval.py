@@ -5,12 +5,12 @@ from typing import Any
 from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
 
-from knowledge_hub.config.settings import EVALUATION_DATA_DIR
-from knowledge_hub.ingestion.chunking import chunk_documents
-from knowledge_hub.ingestion.loaders import load_documents
-from knowledge_hub.ingestion.metadata import validate_metadata
-from knowledge_hub.ingestion.normalizer import normalise_documents
-from knowledge_hub.retrieval.retriever import hybrid_retrieve
+from claim_assistant.config.settings import EVALUATION_DATA_DIR
+from claim_assistant.ingestion.chunking import chunk_documents
+from claim_assistant.ingestion.loaders import load_documents
+from claim_assistant.ingestion.metadata import validate_metadata
+from claim_assistant.ingestion.normalizer import normalise_documents
+from claim_assistant.retrieval.retriever import hybrid_retrieve
 
 
 def compute_recall_at_k(retrieved_doc_ids: list[str], expected_doc_ids: list[str], k: int = 5) -> float:
@@ -70,7 +70,7 @@ def _stub_empty_dense_builder(**kwargs: Any) -> BaseRetriever:
 
 
 def test_retrieval_basic_metrics(monkeypatch: Any) -> None:
-    monkeypatch.setattr("knowledge_hub.retrieval.retriever.build_dense_retriever", _stub_empty_dense_builder)
+    monkeypatch.setattr("claim_assistant.retrieval.retriever.build_dense_retriever", _stub_empty_dense_builder)
     corpus_chunks: list[dict[str, Any]] = [
         {
             "chunk_id": "POL-001-chunk-0",
@@ -131,7 +131,7 @@ def test_golden_questions_retrieval_scorecard(monkeypatch: Any) -> None:
             }
         )
 
-    monkeypatch.setattr("knowledge_hub.retrieval.retriever.build_dense_retriever", _stub_empty_dense_builder)
+    monkeypatch.setattr("claim_assistant.retrieval.retriever.build_dense_retriever", _stub_empty_dense_builder)
 
     recalls: list[float] = []
     mrrs: list[float] = []

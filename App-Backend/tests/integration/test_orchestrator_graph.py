@@ -2,8 +2,8 @@ from typing import Any
 
 from langchain_core.messages import AIMessage
 
-from knowledge_hub.agents.orchestrator_agent.orchestrator_graph import run_orchestrator
-from knowledge_hub.agents.react_loop import should_continue_tools
+from claim_assistant.agents.orchestrator_agent.orchestrator_graph import run_orchestrator
+from claim_assistant.agents.react_loop import should_continue_tools
 
 
 def _stub_retrieve(**kwargs: Any) -> list[dict[str, Any]]:
@@ -22,8 +22,8 @@ def _stub_retrieve(**kwargs: Any) -> list[dict[str, Any]]:
 
 
 def _patch_retrieve(monkeypatch: Any) -> None:
-    monkeypatch.setattr("knowledge_hub.agents.chat_agent.chat_graph.hybrid_retrieve", _stub_retrieve)
-    monkeypatch.setattr("knowledge_hub.agents.assessment_agent.nodes.hybrid_retrieve", _stub_retrieve)
+    monkeypatch.setattr("claim_assistant.agents.chat_agent.chat_graph.hybrid_retrieve", _stub_retrieve)
+    monkeypatch.setattr("claim_assistant.agents.assessment_agent.nodes.hybrid_retrieve", _stub_retrieve)
 
 
 def test_orchestrator_routes_to_claim_agent(monkeypatch: Any, offline_llm: None) -> None:

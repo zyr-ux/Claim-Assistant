@@ -1,10 +1,10 @@
 services:
   backend:
-    image: knowledge_hub:latest
+    image: claim_assistant:latest
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: knowledgehub_backend
+    container_name: claim_assistant_backend
     ports:
       - "8123:8123"
     env_file:
@@ -16,7 +16,7 @@ services:
       [
         "sh",
         "-c",
-        "python App-Backend/scripts/ingest_all.py --if-empty && exec uvicorn knowledge_hub.api.main:app --host 0.0.0.0 --port 8123",
+        "python App-Backend/scripts/ingest_all.py --if-empty && exec uvicorn claim_assistant.api.main:app --host 0.0.0.0 --port 8123",
       ]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8123/health')"]
@@ -27,9 +27,9 @@ services:
     restart: unless-stopped
 
   frontend:
-    image: knowledge_hub:latest
+    image: claim_assistant:latest
     pull_policy: never
-    container_name: knowledgehub_frontend_web
+    container_name: claim_assistant_frontend_web
     ports:
       - "8124:8124"
     env_file:
@@ -40,7 +40,7 @@ services:
       [
         "streamlit",
         "run",
-        "App-Frontend-Web/src/knowledge_hub_web/app.py",
+        "App-Frontend-Web/src/claim_assistant_web/app.py",
         "--server.address",
         "0.0.0.0",
         "--server.port",

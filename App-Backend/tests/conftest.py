@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
-from knowledge_hub.agents.react_loop import parse_tool_message_content
+from claim_assistant.agents.react_loop import parse_tool_message_content
 
 _GREETING_WORDS = {"hi", "hello", "hey", "thanks", "thank you", "help"}
 
@@ -82,7 +82,7 @@ class FakeToolCallingLLM:
         cleaned = last_human.strip().lower().rstrip("!.?")
         if cleaned in _GREETING_WORDS or "what can you do" in cleaned:
             return AIMessage(
-                content="Hello! I am KnowledgeHub, your Motor Claims Resolution Assistant. How can I help you?"
+                content="Hello! I am Claim Assistant, your Motor Claims Resolution Assistant. How can I help you?"
             )
 
         return AIMessage(
@@ -184,14 +184,14 @@ def make_fake_chat_model(*args: Any, **kwargs: Any) -> FakeToolCallingLLM:
 @pytest.fixture
 def offline_llm(monkeypatch: Any) -> None:
     monkeypatch.setattr(
-        "knowledge_hub.agents.orchestrator_agent.orchestrator_graph.ChatGoogleGenerativeAI",
+        "claim_assistant.agents.orchestrator_agent.orchestrator_graph.ChatGoogleGenerativeAI",
         make_fake_chat_model,
     )
     monkeypatch.setattr(
-        "knowledge_hub.agents.chat_agent.chat_graph.ChatGoogleGenerativeAI",
+        "claim_assistant.agents.chat_agent.chat_graph.ChatGoogleGenerativeAI",
         make_fake_chat_model,
     )
     monkeypatch.setattr(
-        "knowledge_hub.agents.assessment_agent.nodes.ChatGoogleGenerativeAI",
+        "claim_assistant.agents.assessment_agent.nodes.ChatGoogleGenerativeAI",
         make_fake_chat_model,
     )

@@ -2,9 +2,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-from knowledge_hub.services.claim_service import assess_claim, fetch_claim_details, stream_claim_assessment
-from knowledge_hub.services.knowledge_service import ingest_knowledge_corpus, query_knowledge_base
-from knowledge_hub.services.review_service import (
+from claim_assistant.services.claim_service import assess_claim, fetch_claim_details, stream_claim_assessment
+from claim_assistant.services.knowledge_service import ingest_knowledge_corpus, query_knowledge_base
+from claim_assistant.services.review_service import (
     get_case_audit_timeline,
     get_review_details,
     submit_claim_for_review,
@@ -72,7 +72,7 @@ def test_query_knowledge_base_validation_and_abstain(monkeypatch: Any, offline_l
         del kwargs
         return []
 
-    monkeypatch.setattr("knowledge_hub.agents.chat_agent.chat_graph.hybrid_retrieve", _empty_retrieve)
+    monkeypatch.setattr("claim_assistant.agents.chat_agent.chat_graph.hybrid_retrieve", _empty_retrieve)
     abstain = query_knowledge_base("What is covered?")
     assert abstain["ok"] is True
     assert "Insufficient evidence" in abstain["answer"]

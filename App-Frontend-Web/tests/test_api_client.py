@@ -2,7 +2,7 @@ from typing import Any
 
 import httpx
 
-from knowledge_hub_web.api_client import (
+from claim_assistant_web.api_client import (
     check_health,
     stream_knowledge_query,
     stream_preliminary_assessment,
@@ -36,7 +36,7 @@ def test_stream_assessment_and_connection_error(monkeypatch: Any) -> None:
         kwargs["transport"] = transport
         return original_client(*args, **kwargs)
 
-    monkeypatch.setattr("knowledge_hub_web.api_client.httpx.Client", _patched_client)
+    monkeypatch.setattr("claim_assistant_web.api_client.httpx.Client", _patched_client)
 
     events = list(stream_preliminary_assessment(claim_id="CLM-1004", thread_id="t-1", role="claims_officer"))
     assert len(events) == 2
@@ -65,7 +65,7 @@ def test_stream_assessment_malformed_ndjson(monkeypatch: Any) -> None:
         kwargs["transport"] = transport
         return original_client(*args, **kwargs)
 
-    monkeypatch.setattr("knowledge_hub_web.api_client.httpx.Client", _patched_client)
+    monkeypatch.setattr("claim_assistant_web.api_client.httpx.Client", _patched_client)
 
     events = list(stream_preliminary_assessment(claim_id="CLM-1004", thread_id="t-bad", role="claims_officer"))
     assert len(events) == 1
@@ -79,7 +79,7 @@ def test_review_decision_and_unreachable_health(monkeypatch: Any) -> None:
         del args, kwargs
         raise httpx.ConnectError("connection refused")
 
-    monkeypatch.setattr("knowledge_hub_web.api_client.httpx.Client", _broken_client)
+    monkeypatch.setattr("claim_assistant_web.api_client.httpx.Client", _broken_client)
 
     health = check_health()
     assert health["ok"] is False
@@ -120,7 +120,7 @@ def test_stream_knowledge_query_and_error(monkeypatch: Any) -> None:
         kwargs["transport"] = transport
         return original_client(*args, **kwargs)
 
-    monkeypatch.setattr("knowledge_hub_web.api_client.httpx.Client", _patched_client)
+    monkeypatch.setattr("claim_assistant_web.api_client.httpx.Client", _patched_client)
 
     events = list(stream_knowledge_query(question="Is theft covered?", role="claims_officer", session_id="s-1"))
     assert len(events) == 2

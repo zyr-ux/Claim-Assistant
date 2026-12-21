@@ -1,14 +1,14 @@
-# KnowledgeHub Incremental Project Roadmap
+# Claim Assistant Incremental Project Roadmap
 
 > **Assignments Reference:** See [ASSIGNMENTS_OVERVIEW.md](./App-Backend/notebooks/ASSIGNMENTS_OVERVIEW.md) for the daily assignment index, per-day takeaways, and the winning architecture carried into the incremental project.
 
 ## Scenario & Scope
 
-Build **KnowledgeHub**, an internal **Motor Claims Resolution Assistant** for fictional insurer **Northstar Assurance**. Claims officers currently search policy wording, operating procedures, and historical case summaries manually. KnowledgeHub brings those sources together, answers questions with citations, retrieves structured claim information, checks deterministic policy rules, calculates indicative repair estimates, and prepares a preliminary assessment for a human reviewer.
+Build **Claim Assistant**, an internal **Motor Claims Resolution Assistant** for fictional insurer **Northstar Assurance**. Claims officers currently search policy wording, operating procedures, and historical case summaries manually. Claim Assistant brings those sources together, answers questions with citations, retrieves structured claim information, checks deterministic policy rules, calculates indicative repair estimates, and prepares a preliminary assessment for a human reviewer.
 
-- **Decision support only:** KnowledgeHub must never autonomously approve, reject, or settle a real insurance claim.
+- **Decision support only:** Claim Assistant must never autonomously approve, reject, or settle a real insurance claim.
 - **Synthetic data only:** All documents, people, policies, claims, and rates must be synthetic. Do not use real customer PII.
-- **One evolving repository:** Extend `App-Backend/src/` and `App-Backend/tests/` directly. The earlier `notebooks/` are reference experiments only and are not part of the KnowledgeHub application.
+- **One evolving repository:** Extend `App-Backend/src/` and `App-Backend/tests/` directly. The earlier `notebooks/` are reference experiments only and are not part of the Claim Assistant application.
 - **Vector store:** ChromaDB is the only vector database in scope (do not use `pgvector`).
 
 ---
@@ -23,7 +23,7 @@ Build **KnowledgeHub**, an internal **Motor Claims Resolution Assistant** for fi
 
 ## Validated Notebook Findings & Winning Architecture
 
-From the daily notebook experiments in [ASSIGNMENTS_OVERVIEW.md](./App-Backend/notebooks/ASSIGNMENTS_OVERVIEW.md), the following validated patterns are carried forward into KnowledgeHub:
+From the daily notebook experiments in [ASSIGNMENTS_OVERVIEW.md](./App-Backend/notebooks/ASSIGNMENTS_OVERVIEW.md), the following validated patterns are carried forward into Claim Assistant:
 
 1. **Retrieval & Ingestion (Days 32–34):**
    - Use **recursive/semantic chunking** with **normalized metadata** and persistent **ChromaDB** storage.
@@ -53,7 +53,7 @@ All Phase 1 modules are pure Python (no FastAPI dependency) and can be imported 
 ### 1. Ingestion & ChromaDB (`src/ingestion/`)
 - Loaders for PDF, DOCX, TXT/Markdown, text normalisation, and empty/unreadable file reporting.
 - Strict metadata validation (reject missing required metadata rather than inventing dates).
-- Recursive/semantic chunking + Gemini embeddings persisted in ChromaDB collection `knowledgehub_claims` with deterministic IDs (`{document_id}-chunk-{index}`) and safe re-ingestion (no duplicates).
+- Recursive/semantic chunking + Gemini embeddings persisted in ChromaDB collection `claim_assistant_knowledge_base` with deterministic IDs (`{document_id}-chunk-{index}`) and safe re-ingestion (no duplicates).
 - **Required functions:** `load_documents()`, `normalise_documents()`, `validate_metadata()`, `chunk_documents()`, `index_documents()`, `reindex_document(document_id)`, `get_ingestion_report()`.
 
 ### 2. Hybrid Retrieval, Filters, Conversational Context & GraphRAG (`src/retrieval/`, `src/rag/`)

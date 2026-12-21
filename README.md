@@ -1,8 +1,8 @@
-# KnowledgeHub — Motor Claims Resolution Assistant
+# Claim Assistant — Motor Claims Resolution Assistant
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/zyr-ux/LTM-Incremental-Project/tests.yml?label=Tests)](https://github.com/zyr-ux/LTM-Incremental-Project/actions/workflows/tests.yml)
 
-KnowledgeHub is an internal motor insurance claims decision-support platform for **Northstar Assurance** (synthetic data only). It combines grounded hybrid RAG over policies, SOPs, and historical claims, deterministic Python business tools, a human-in-the-loop LangGraph assessment workflow, a FastAPI backend, and a Streamlit web UI.
+Claim Assistant is an internal motor insurance claims decision-support platform for **Northstar Assurance** (synthetic data only). It combines grounded hybrid RAG over policies, SOPs, and historical claims, deterministic Python business tools, a human-in-the-loop LangGraph assessment workflow, a FastAPI backend, and a Streamlit web UI.
 
 ## Projects & Documentation
 
@@ -28,7 +28,7 @@ KnowledgeHub is an internal motor insurance claims decision-support platform for
 
 ## Run Locally
 
-Both folders share a single root `uv` project (`knowledge_hub`). Run all commands from the repository root:
+Both folders share a single root `uv` project (`claim_assistant`). Run all commands from the repository root:
 
 1. **Install dependencies**:
    ```powershell
@@ -36,11 +36,11 @@ Both folders share a single root `uv` project (`knowledge_hub`). Run all command
    ```
 2. **Start the Backend API**:
    ```powershell
-   uv run uvicorn knowledge_hub.api.main:app --host 127.0.0.1 --port 8123 --reload
+   uv run uvicorn claim_assistant.api.main:app --host 127.0.0.1 --port 8123 --reload
    ```
 3. **Start the Frontend UI**:
    ```powershell
-   uv run streamlit run App-Frontend-Web/src/knowledge_hub_web/app.py --server.port 8124
+   uv run streamlit run App-Frontend-Web/src/claim_assistant_web/app.py --server.port 8124
    ```
 4. **Run tests, lint & type checks**:
    ```powershell

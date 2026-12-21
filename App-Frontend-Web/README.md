@@ -1,14 +1,14 @@
-# KnowledgeHub Web UI
+# Claim Assistant Web UI
 
-Streamlit frontend for **KnowledgeHub** (Northstar Assurance). For component layout and state/API details, see [ARCHITECTURE.md](./ARCHITECTURE.md).
+Streamlit frontend for **Claim Assistant** (Northstar Assurance). For component layout and state/API details, see [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ## Overview
 
-KnowledgeHub's web frontend is a **Streamlit** decision-support UI that communicates with the **FastAPI backend** over HTTP and NDJSON streaming:
+Claim Assistant's web frontend is a **Streamlit** decision-support UI that communicates with the **FastAPI backend** over HTTP and NDJSON streaming:
 
 - **Role-Aware Workspaces**: Supports switching between **Claims Officer** and **Claims Reviewer** roles across three views — **Chat** (policy/SOP Q&A), **Assessment** (claim evaluation & HITL submission), and **Review and Audit** (reviewer queue, audit timelines, and evaluation scorecard).
 - **Async Chat, Live Streaming & Citations**: Runs chat queries in a background thread pool without blocking the UI, streams real-time LangGraph assessment progress over NDJSON, and renders interactive inline citation tooltips linked to source cards.
-- **Local Thread Persistence**: Saves chat and assessment threads, metadata, and message histories locally in SQLite (`storage/ui_threads.db`).
+- **Local Thread Persistence**: Saves chat and assessment threads, metadata, and message histories locally in SQLite (`storage/threads_history.db`).
 
 ## Prerequisites
 
@@ -22,7 +22,7 @@ KnowledgeHub's web frontend is a **Streamlit** decision-support UI that communic
 uv sync
 
 # 2. Start the Streamlit UI
-uv run streamlit run App-Frontend-Web/src/knowledge_hub_web/app.py --server.port 8124
+uv run streamlit run App-Frontend-Web/src/claim_assistant_web/app.py --server.port 8124
 ```
 
 Open `http://127.0.0.1:8124` in your browser.
@@ -44,4 +44,4 @@ uv run ruff check App-Frontend-Web/src App-Frontend-Web/tests
 uv run ty check App-Frontend-Web/src App-Frontend-Web/tests
 ```
 
-Local UI threads are stored in `storage/ui_threads.db` (auto-created at runtime, gitignored).
+Local UI threads are stored in `storage/threads_history.db` (auto-created at runtime, gitignored).
