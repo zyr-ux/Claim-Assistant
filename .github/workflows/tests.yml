@@ -6,6 +6,8 @@ on:
     paths:
       - "App-Backend/src/**"
       - "App-Backend/tests/**"
+      - "App-Backend/data/**"
+      - "App-Backend/scripts/**"
       - "App-Frontend-Web/src/**"
       - "App-Frontend-Web/tests/**"
       - "pyproject.toml"
@@ -16,6 +18,8 @@ on:
     paths:
       - "App-Backend/src/**"
       - "App-Backend/tests/**"
+      - "App-Backend/data/**"
+      - "App-Backend/scripts/**"
       - "App-Frontend-Web/src/**"
       - "App-Frontend-Web/tests/**"
       - "pyproject.toml"
@@ -29,8 +33,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  unit-tests:
-    name: Unit Tests
+  tests:
+    name: Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -49,5 +53,5 @@ jobs:
       - name: Install locked dependencies
         run: uv sync --frozen
 
-      - name: Run unit tests
-        run: uv run pytest App-Backend/tests/unit App-Frontend-Web/tests -q
+      - name: Run tests
+        run: uv run --frozen pytest -q
