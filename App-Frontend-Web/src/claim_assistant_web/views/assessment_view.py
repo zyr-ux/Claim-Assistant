@@ -303,7 +303,7 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
         events_list = payload.get("events", [])
         assessed_claim_id = str(payload.get("claim_id") or thread.get("claim_id") or "CLM-1004")
 
-        st.subheader(str(thread.get("title") or f"{assessed_claim_id} — Assessment"))
+        render_header_title(str(thread.get("title") or f"{assessed_claim_id} — Assessment"))
 
         submitted_review = _find_submitted_review(
             claim_id=assessed_claim_id,

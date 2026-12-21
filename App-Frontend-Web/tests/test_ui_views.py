@@ -285,12 +285,13 @@ def test_assessment_view_renders_saved_assessment_results(monkeypatch: Any) -> N
                 "reported_description": "Front bumper damaged in a low-speed collision",
             },
         ),
+        patch("claim_assistant_web.views.assessment_view.render_header_title") as mock_header_title,
     ):
         at = AppTest.from_file(APP_PATH, default_timeout=10).run()
         at.sidebar.button(key=f"open_{thread_id}").click().run()
         assert not at.exception
         assert at.session_state["active_view"] == "assessment"
-        assert at.subheader[0].value == "CLM-1004 — Assessment"
+        mock_header_title.assert_called_with("CLM-1004 — Assessment")
         assert len(at.selectbox) == 0
         assert len(at.main.text_input) == 0
         found_submitted = False
