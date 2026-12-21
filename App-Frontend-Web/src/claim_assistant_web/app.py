@@ -2,8 +2,8 @@ from pathlib import Path
 
 import streamlit as st
 
+from claim_assistant_web.api_client import get_thread
 from claim_assistant_web.components.sidebar import render_sidebar
-from claim_assistant_web.thread_store import get_thread
 from claim_assistant_web.views.assessment_view import render_assessment_view
 from claim_assistant_web.views.chat_view import render_chat_view
 from claim_assistant_web.views.review_audit_view import render_review_audit_view
@@ -36,7 +36,9 @@ def main() -> None:
     active_thread_id = str(st.session_state.get("active_thread_id", ""))
     thread = None
     if active_thread_id:
-        thread = get_thread(active_thread_id)
+        thread_res = get_thread(active_thread_id, role=role)
+        if thread_res.get("ok"):
+            thread = thread_res
     if thread is None:
         st.session_state["active_thread_id"] = ""
         default_title = "New Policy Chat"

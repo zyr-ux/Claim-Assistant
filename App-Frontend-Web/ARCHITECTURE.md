@@ -2,7 +2,7 @@
 
 ## 1. System Overview
 
-`claim_assistant_web` is the **Streamlit Web UI** for **Claim Assistant** (Northstar Assurance). It provides a role-aware decision-support interface for **Claims Officers** and **Claims Reviewers**, communicating exclusively with the FastAPI backend over HTTP/NDJSON via [`api_client.py`](./src/claim_assistant_web/api_client.py) while persisting local UI threads and message histories in SQLite.
+`claim_assistant_web` is the **Streamlit Web UI** for **Claim Assistant** (Northstar Assurance). It provides a role-aware decision-support interface for **Claims Officers** and **Claims Reviewers**, communicating exclusively with the FastAPI backend over HTTP/NDJSON via [`api_client.py`](./src/claim_assistant_web/api_client.py) — including thread history persistence via `/threads`.
 
 ```mermaid
 flowchart TD
@@ -15,12 +15,10 @@ flowchart TD
     Chat --> Cite["Inline Citation Tooltips & Cards"]
     Assess --> Cite
 
-    Chat --> Store["Local Thread Store"]
-    Assess --> Store
-
     Chat --> API["HTTP Client & Cache -> FastAPI Backend"]
     Assess --> API
     Review --> API
+    App --> API
 ```
 
 ---
@@ -33,7 +31,6 @@ flowchart TD
 | HTTP Client | Typed `httpx` wrapper for all FastAPI endpoints, role/session headers, error normalisation, and NDJSON streaming | [`api_client.py`](./src/claim_assistant_web/api_client.py) |
 | Caching & Executors | Streamlit `@st.cache_data` API wrappers, cache invalidation, and shared `ThreadPoolExecutor` for async chat | [`cache.py`](./src/claim_assistant_web/cache.py) |
 | UI Helpers | Label/timestamp formatting, status badge styling, correlation ID tracking, and error/role-warning banners | [`helpers.py`](./src/claim_assistant_web/helpers.py) |
-| Local Thread Store | SQLite persistence for UI chat/assessment threads, metadata, and message payloads | [`thread_store.py`](./src/claim_assistant_web/thread_store.py) |
 | [`components/`](./src/claim_assistant_web/components/) | Reusable Streamlit UI components for sidebar navigation/threads and interactive inline citation tooltips | [`sidebar.py`](./src/claim_assistant_web/components/sidebar.py), [`citations.py`](./src/claim_assistant_web/components/citations.py) |
 | [`views/`](./src/claim_assistant_web/views/) | Modular Streamlit workspace views for Q&A, claim assessment, and human review/audit | [`chat_view.py`](./src/claim_assistant_web/views/chat_view.py), [`assessment_view.py`](./src/claim_assistant_web/views/assessment_view.py), [`review_audit_view.py`](./src/claim_assistant_web/views/review_audit_view.py) |
 
@@ -41,10 +38,8 @@ flowchart TD
 
 ## 3. Data & Storage Architecture
 
-### Runtime Storage (`App-Frontend-Web/storage/`)
-- **SQLite (`App-Frontend-Web/storage/threads_history.db`, gitignored)**: Auto-created on first run by [`thread_store.py`](./src/claim_assistant_web/thread_store.py) with two tables:
-  - `threads`: Tracks `thread_id`, `mode` (`chat` or `assessment`), `title`, `role`, `claim_id`, and timestamps.
-  - `thread_messages`: Stores ordered messages (`sender`, `content`, `payload_json`) per `thread_id`.
+### Persistence & Configuration
+- **Backend-Owned Thread Persistence**: Chat and assessment threads and message histories are stored in the backend SQLite database (`App-Backend/storage/claim_assistant.db`) and accessed over HTTP via [`api_client.py`](./src/claim_assistant_web/api_client.py) (`/threads`, `/threads/{thread_id}`, `/threads/{thread_id}/messages`). The frontend maintains no local SQLite database.
 - **Configuration ([`config.py`](./src/claim_assistant_web/config.py))**: Loads root `.env`, sets `API_BASE_URL` from `API_URL` (defaulting to `http://127.0.0.1:8123`) and `TOP_K` (default `5`), and defines `ROLE_LABELS`, `ROLE_ACCESS_LEVELS`, and `SOURCE_TYPES`.
 
 ---
@@ -81,12 +76,11 @@ The frontend surfaces backend readiness in the sidebar via `cached_check_health`
 
 Tests under [`tests/`](./tests/) run offline without a live backend or Streamlit server:
 
-1. **API Client ([`test_api_client.py`](./tests/test_api_client.py))** — Uses `httpx.MockTransport` to verify knowledge queries, error payload parsing, NDJSON assessment streaming, review decisions, and unreachable-backend handling.
-2. **Thread Store ([`test_thread_store.py`](./tests/test_thread_store.py))** — Uses temporary SQLite databases to verify thread creation, metadata updates, message persistence, deletion, and missing-thread edge cases.
-3. **UI Views ([`test_ui_views.py`](./tests/test_ui_views.py))** — Tests UI helpers, stream state merging, effective claim status resolution, role restrictions, and view rendering logic with mocked Streamlit/API calls.
+1. **API Client ([`test_api_client.py`](./tests/test_api_client.py))** — Uses `httpx.MockTransport` to verify knowledge queries, `/threads` CRUD operations, error payload parsing, NDJSON assessment streaming, review decisions, and unreachable-backend handling.
+2. **UI Views ([`test_ui_views.py`](./tests/test_ui_views.py))** — Tests UI helpers, stream state merging, effective claim status resolution, role restrictions, and view rendering logic with mocked Streamlit/API calls.
 
 ---
 
 ## 7. Conclusion
 
-`claim_assistant_web` keeps UI state, local thread persistence, and backend HTTP communication cleanly separated. Because all backend calls flow through [`api_client.py`](./src/claim_assistant_web/api_client.py) over standard HTTP/NDJSON, the frontend works identically whether run locally against `127.0.0.1:8123` or in Docker Compose behind Caddy on a separate subdomain.
+`claim_assistant_web` is a thin, stateless Streamlit shell over the FastAPI backend. Because all backend calls — including thread history persistence — flow through [`api_client.py`](./src/claim_assistant_web/api_client.py) over standard HTTP/NDJSON, the frontend requires no local database and works identically whether run locally against `127.0.0.1:8123` or in Docker Compose behind Caddy on a separate subdomain.

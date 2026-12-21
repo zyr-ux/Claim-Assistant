@@ -8,7 +8,7 @@ Claim Assistant's web frontend is a **Streamlit** decision-support UI that commu
 
 - **Role-Aware Workspaces**: Supports switching between **Claims Officer** and **Claims Reviewer** roles across three views — **Chat** (policy/SOP Q&A), **Assessment** (claim evaluation & HITL submission), and **Review and Audit** (reviewer queue, audit timelines, and evaluation scorecard).
 - **Async Chat, Live Streaming & Citations**: Runs chat queries in a background thread pool without blocking the UI, streams real-time LangGraph assessment progress over NDJSON, and renders interactive inline citation tooltips linked to source cards.
-- **Local Thread Persistence**: Saves chat and assessment threads, metadata, and message histories locally in SQLite (`storage/threads_history.db`).
+- **Backend-Synced Thread Persistence**: Chat and assessment threads, metadata, and message histories are persisted in the backend SQLite database via the `/threads` API (no separate frontend database).
 
 ## Prerequisites
 
@@ -44,4 +44,4 @@ uv run ruff check App-Frontend-Web/src App-Frontend-Web/tests
 uv run ty check App-Frontend-Web/src App-Frontend-Web/tests
 ```
 
-Local UI threads are stored in `storage/threads_history.db` (auto-created at runtime, gitignored).
+Thread history is stored in the backend SQLite database (`App-Backend/storage/claim_assistant.db`) and accessed over HTTP via `/threads`.

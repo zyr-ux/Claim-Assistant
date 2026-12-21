@@ -314,3 +314,141 @@ def get_case_audit(
         timeout=timeout,
         headers=_build_headers(role),
     )
+
+
+def list_threads(
+    role: str = "claims_officer",
+    limit: int = 30,
+    base_url: str = API_BASE_URL,
+    timeout: float = 15.0,
+) -> dict[str, Any]:
+    return _request(
+        "GET",
+        "/threads",
+        base_url=base_url,
+        timeout=timeout,
+        headers=_build_headers(role),
+        params={"limit": str(limit)},
+    )
+
+
+def create_thread(
+    mode: str,
+    role: str = "claims_officer",
+    title: str | None = None,
+    claim_id: str | None = None,
+    base_url: str = API_BASE_URL,
+    timeout: float = 15.0,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {"mode": mode}
+    if title is not None and title.strip():
+        payload["title"] = title.strip()
+    if claim_id is not None and claim_id.strip():
+        payload["claim_id"] = claim_id.strip()
+    return _request(
+        "POST",
+        "/threads",
+        base_url=base_url,
+        timeout=timeout,
+        headers=_build_headers(role),
+        json_payload=payload,
+    )
+
+
+def get_thread(
+    thread_id: str,
+    role: str = "claims_officer",
+    base_url: str = API_BASE_URL,
+    timeout: float = 15.0,
+) -> dict[str, Any]:
+    safe_thread_id = quote(thread_id, safe="")
+    return _request(
+        "GET",
+        f"/threads/{safe_thread_id}",
+        base_url=base_url,
+        timeout=timeout,
+        headers=_build_headers(role),
+    )
+
+
+def update_thread_meta(
+    thread_id: str,
+    role: str = "claims_officer",
+    title: str | None = None,
+    claim_id: str | None = None,
+    base_url: str = API_BASE_URL,
+    timeout: float = 15.0,
+) -> dict[str, Any]:
+    safe_thread_id = quote(thread_id, safe="")
+    payload: dict[str, Any] = {}
+    if title is not None:
+        payload["title"] = title
+    if claim_id is not None:
+        payload["claim_id"] = claim_id
+    return _request(
+        "PATCH",
+        f"/threads/{safe_thread_id}",
+        base_url=base_url,
+        timeout=timeout,
+        headers=_build_headers(role),
+        json_payload=payload,
+    )
+
+
+def delete_thread(
+    thread_id: str,
+    role: str = "claims_officer",
+    base_url: str = API_BASE_URL,
+    timeout: float = 15.0,
+) -> dict[str, Any]:
+    safe_thread_id = quote(thread_id, safe="")
+    return _request(
+        "DELETE",
+        f"/threads/{safe_thread_id}",
+        base_url=base_url,
+        timeout=timeout,
+        headers=_build_headers(role),
+    )
+
+
+def get_thread_messages(
+    thread_id: str,
+    role: str = "claims_officer",
+    base_url: str = API_BASE_URL,
+    timeout: float = 15.0,
+) -> dict[str, Any]:
+    safe_thread_id = quote(thread_id, safe="")
+    return _request(
+        "GET",
+        f"/threads/{safe_thread_id}/messages",
+        base_url=base_url,
+        timeout=timeout,
+        headers=_build_headers(role),
+    )
+
+
+def append_thread_message(
+    thread_id: str,
+    sender: str,
+    content: str,
+    role: str = "claims_officer",
+    payload: dict[str, Any] | None = None,
+    base_url: str = API_BASE_URL,
+    timeout: float = 15.0,
+) -> dict[str, Any]:
+    safe_thread_id = quote(thread_id, safe="")
+    payload_data: dict[str, Any] = {}
+    if payload is not None:
+        payload_data = payload
+    return _request(
+        "POST",
+        f"/threads/{safe_thread_id}/messages",
+        base_url=base_url,
+        timeout=timeout,
+        headers=_build_headers(role),
+        json_payload={
+            "sender": sender,
+            "content": content,
+            "payload": payload_data,
+        },
+    )

@@ -7,10 +7,132 @@ from streamlit.testing.v1 import AppTest
 
 from claim_assistant_web import cache
 from claim_assistant_web.components.citations import format_inline_citations
-from claim_assistant_web.thread_store import append_thread_message, create_thread
 from claim_assistant_web.views.chat_view import _resolve_future_result, _run_streaming_chat_job
 
 APP_PATH = str(Path(__file__).resolve().parents[1] / "src" / "claim_assistant_web" / "app.py")
+
+
+class _FakeThreadStore:
+    def __init__(self) -> None:
+        self.threads: dict[str, dict[str, Any]] = {}
+        self.messages: dict[str, list[dict[str, Any]]] = {}
+        self._counter = 0
+
+    def create_thread(
+        self,
+        mode: str,
+        role: str = "claims_officer",
+        title: str | None = None,
+        claim_id: str | None = None,
+    ) -> dict[str, Any]:
+        self._counter += 1
+        prefix = "chat"
+        default_title = "New Policy Chat"
+        if mode == "assessment":
+            prefix = "assess"
+            default_title = "New Claim Assessment"
+        thread_id = f"{prefix}-{self._counter}"
+        item: dict[str, Any] = {
+            "thread_id": thread_id,
+            "mode": mode,
+            "title": title or default_title,
+            "role": role,
+            "claim_id": claim_id,
+        }
+        self.threads[thread_id] = item
+        self.messages[thread_id] = []
+        result: dict[str, Any] = dict(item)
+        result["ok"] = True
+        return result
+
+    def list_threads(self, role: str = "claims_officer", limit: int = 30) -> dict[str, Any]:
+        del role
+        items = list(self.threads.values())[:limit]
+        return {"ok": True, "threads": items}
+
+    def get_thread(self, thread_id: str, role: str = "claims_officer") -> dict[str, Any]:
+        del role
+        item = self.threads.get(thread_id)
+        if item is None:
+            return {"ok": False, "error_code": "THREAD_NOT_FOUND", "message": "Thread not found"}
+        result = dict(item)
+        result["ok"] = True
+        return result
+
+    def update_thread_meta(
+        self,
+        thread_id: str,
+        role: str = "claims_officer",
+        title: str | None = None,
+        claim_id: str | None = None,
+    ) -> dict[str, Any]:
+        del role
+        item = self.threads.get(thread_id)
+        if item is None:
+            return {"ok": False, "error_code": "THREAD_NOT_FOUND", "message": "Thread not found"}
+        if title is not None:
+            item["title"] = title
+        if claim_id is not None:
+            item["claim_id"] = claim_id
+        result = dict(item)
+        result["ok"] = True
+        return result
+
+    def delete_thread(self, thread_id: str, role: str = "claims_officer") -> dict[str, Any]:
+        del role
+        self.threads.pop(thread_id, None)
+        self.messages.pop(thread_id, None)
+        return {"ok": True, "deleted": True, "thread_id": thread_id}
+
+    def get_thread_messages(self, thread_id: str, role: str = "claims_officer") -> dict[str, Any]:
+        del role
+        return {"ok": True, "messages": list(self.messages.get(thread_id, []))}
+
+    def append_thread_message(
+        self,
+        thread_id: str,
+        sender: str,
+        content: str,
+        role: str = "claims_officer",
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        del role
+        payload_data: dict[str, Any] = {}
+        if payload is not None:
+            payload_data = payload
+        msg = {
+            "id": len(self.messages.get(thread_id, [])) + 1,
+            "thread_id": thread_id,
+            "sender": sender,
+            "content": content,
+            "payload": payload_data,
+        }
+        self.messages.setdefault(thread_id, []).append(msg)
+        result = dict(msg)
+        result["ok"] = True
+        return result
+
+
+def _patch_fake_threads(monkeypatch: Any) -> _FakeThreadStore:
+    store = _FakeThreadStore()
+    monkeypatch.setattr("claim_assistant_web.api_client.list_threads", store.list_threads)
+    monkeypatch.setattr("claim_assistant_web.api_client.create_thread", store.create_thread)
+    monkeypatch.setattr("claim_assistant_web.api_client.get_thread", store.get_thread)
+    monkeypatch.setattr("claim_assistant_web.api_client.update_thread_meta", store.update_thread_meta)
+    monkeypatch.setattr("claim_assistant_web.api_client.delete_thread", store.delete_thread)
+    monkeypatch.setattr("claim_assistant_web.api_client.get_thread_messages", store.get_thread_messages)
+    monkeypatch.setattr("claim_assistant_web.api_client.append_thread_message", store.append_thread_message)
+    monkeypatch.setattr("claim_assistant_web.components.sidebar.list_threads", store.list_threads)
+    monkeypatch.setattr("claim_assistant_web.components.sidebar.delete_thread", store.delete_thread)
+    monkeypatch.setattr("claim_assistant_web.views.chat_view.create_thread", store.create_thread)
+    monkeypatch.setattr("claim_assistant_web.views.chat_view.update_thread_meta", store.update_thread_meta)
+    monkeypatch.setattr("claim_assistant_web.views.chat_view.get_thread_messages", store.get_thread_messages)
+    monkeypatch.setattr("claim_assistant_web.views.chat_view.append_thread_message", store.append_thread_message)
+    monkeypatch.setattr("claim_assistant_web.views.assessment_view.create_thread", store.create_thread)
+    monkeypatch.setattr("claim_assistant_web.views.assessment_view.update_thread_meta", store.update_thread_meta)
+    monkeypatch.setattr("claim_assistant_web.views.assessment_view.get_thread_messages", store.get_thread_messages)
+    monkeypatch.setattr("claim_assistant_web.views.assessment_view.append_thread_message", store.append_thread_message)
+    return store
 
 
 def test_cache_does_not_cache_error_responses(monkeypatch: Any) -> None:
@@ -35,10 +157,9 @@ def test_cache_does_not_cache_error_responses(monkeypatch: Any) -> None:
     cache._cached_list_claims_ok.clear()
 
 
-def test_app_renders_and_assessment_presets_work(tmp_path: Path, monkeypatch: Any) -> None:
-    db_path = tmp_path / "threads_history.db"
-    monkeypatch.setattr("claim_assistant_web.thread_store.UI_DB_PATH", db_path)
-    create_thread(mode="assessment", role="claims_officer", title="Saved Assessment", db_path=db_path)
+def test_app_renders_and_assessment_presets_work(monkeypatch: Any) -> None:
+    store = _patch_fake_threads(monkeypatch)
+    store.create_thread(mode="assessment", role="claims_officer", title="Saved Assessment")
 
     with (
         patch("claim_assistant_web.cache.check_health", return_value={"ok": True, "status": "ok"}),
@@ -86,18 +207,16 @@ def test_app_renders_and_assessment_presets_work(tmp_path: Path, monkeypatch: An
         assert at.session_state["active_role"] == "claims_officer"
 
 
-def test_assessment_view_renders_saved_assessment_results(tmp_path: Path, monkeypatch: Any) -> None:
-    db_path = tmp_path / "threads_history.db"
-    monkeypatch.setattr("claim_assistant_web.thread_store.UI_DB_PATH", db_path)
-    created = create_thread(
+def test_assessment_view_renders_saved_assessment_results(monkeypatch: Any) -> None:
+    store = _patch_fake_threads(monkeypatch)
+    created = store.create_thread(
         mode="assessment",
         role="claims_officer",
         title="CLM-1004 — Assessment",
         claim_id="CLM-1004",
-        db_path=db_path,
     )
     thread_id = str(created["thread_id"])
-    append_thread_message(
+    store.append_thread_message(
         thread_id=thread_id,
         sender="assessment",
         content="Preliminary assessment for CLM-1004: approve",
@@ -133,7 +252,6 @@ def test_assessment_view_renders_saved_assessment_results(tmp_path: Path, monkey
                 ],
             },
         },
-        db_path=db_path,
     )
 
     with (
@@ -193,9 +311,8 @@ def test_assessment_view_renders_saved_assessment_results(tmp_path: Path, monkey
         assert found_rec
 
 
-def test_reviewer_queue_restricted_to_claims_reviewer(tmp_path: Path, monkeypatch: Any) -> None:
-    db_path = tmp_path / "threads_history.db"
-    monkeypatch.setattr("claim_assistant_web.thread_store.UI_DB_PATH", db_path)
+def test_reviewer_queue_restricted_to_claims_reviewer(monkeypatch: Any) -> None:
+    _patch_fake_threads(monkeypatch)
 
     sample_reviews = {
         "ok": True,
@@ -251,9 +368,8 @@ def test_reviewer_queue_restricted_to_claims_reviewer(tmp_path: Path, monkeypatc
         assert len(at.metric) == 4
 
 
-def test_assessment_view_restricted_to_claims_officer(tmp_path: Path, monkeypatch: Any) -> None:
-    db_path = tmp_path / "threads_history.db"
-    monkeypatch.setattr("claim_assistant_web.thread_store.UI_DB_PATH", db_path)
+def test_assessment_view_restricted_to_claims_officer(monkeypatch: Any) -> None:
+    _patch_fake_threads(monkeypatch)
 
     with (
         patch("claim_assistant_web.cache.check_health", return_value={"ok": True, "status": "ok"}),
@@ -286,19 +402,17 @@ def test_assessment_view_restricted_to_claims_officer(tmp_path: Path, monkeypatc
         assert len(at.selectbox) == 1
 
 
-def test_assessment_view_renders_completed_human_review_decision(tmp_path: Path, monkeypatch: Any) -> None:
+def test_assessment_view_renders_completed_human_review_decision(monkeypatch: Any) -> None:
     cache.invalidate_review_caches()
-    db_path = tmp_path / "threads_history.db"
-    monkeypatch.setattr("claim_assistant_web.thread_store.UI_DB_PATH", db_path)
-    created = create_thread(
+    store = _patch_fake_threads(monkeypatch)
+    created = store.create_thread(
         mode="assessment",
         role="claims_officer",
         title="CLM-1002 — Assessment",
         claim_id="CLM-1002",
-        db_path=db_path,
     )
     thread_id = str(created["thread_id"])
-    append_thread_message(
+    store.append_thread_message(
         thread_id=thread_id,
         sender="assessment",
         content="Preliminary assessment for CLM-1002: needs_review",
@@ -315,7 +429,6 @@ def test_assessment_view_renders_completed_human_review_decision(tmp_path: Path,
                 "citations": [],
             },
         },
-        db_path=db_path,
     )
 
     with (
@@ -439,12 +552,11 @@ def test_resolve_future_result_handles_worker_exception() -> None:
     assert resolved["error_code"] == "QUERY_ERROR"
 
 
-def test_chat_view_renders_inline_superscript_citations(tmp_path: Path, monkeypatch: Any) -> None:
-    db_path = tmp_path / "threads_history.db"
-    monkeypatch.setattr("claim_assistant_web.thread_store.UI_DB_PATH", db_path)
-    created = create_thread(mode="chat", role="claims_officer", title="Policy Chat", db_path=db_path)
+def test_chat_view_renders_inline_superscript_citations(monkeypatch: Any) -> None:
+    store = _patch_fake_threads(monkeypatch)
+    created = store.create_thread(mode="chat", role="claims_officer", title="Policy Chat")
     thread_id = str(created["thread_id"])
-    append_thread_message(
+    store.append_thread_message(
         thread_id=thread_id,
         sender="assistant",
         content="Binding policy rule [1].",
@@ -460,7 +572,6 @@ def test_chat_view_renders_inline_superscript_citations(tmp_path: Path, monkeypa
                 }
             ]
         },
-        db_path=db_path,
     )
 
     with patch("claim_assistant_web.cache.check_health", return_value={"ok": True, "status": "ok"}):
@@ -529,12 +640,11 @@ def test_run_streaming_chat_job_collects_steps_and_handles_failure(monkeypatch: 
     assert len(fail_res["steps"]) == 1
 
 
-def test_chat_view_renders_saved_thinking_steps(tmp_path: Path, monkeypatch: Any) -> None:
-    db_path = tmp_path / "threads_history.db"
-    monkeypatch.setattr("claim_assistant_web.thread_store.UI_DB_PATH", db_path)
-    created = create_thread(mode="chat", role="claims_officer", title="Tool Steps Chat", db_path=db_path)
+def test_chat_view_renders_saved_thinking_steps(monkeypatch: Any) -> None:
+    store = _patch_fake_threads(monkeypatch)
+    created = store.create_thread(mode="chat", role="claims_officer", title="Tool Steps Chat")
     thread_id = str(created["thread_id"])
-    append_thread_message(
+    store.append_thread_message(
         thread_id=thread_id,
         sender="assistant",
         content="Windscreen damage is covered.",
@@ -546,7 +656,6 @@ def test_chat_view_renders_saved_thinking_steps(tmp_path: Path, monkeypatch: Any
                 {"label": "Using `tool_search_knowledge`", "detail": "Query: `windscreen`"},
             ],
         },
-        db_path=db_path,
     )
 
     with patch("claim_assistant_web.cache.check_health", return_value={"ok": True, "status": "ok"}):

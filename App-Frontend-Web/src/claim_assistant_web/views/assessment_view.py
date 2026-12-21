@@ -4,8 +4,12 @@ from typing import Any
 import streamlit as st
 
 from claim_assistant_web.api_client import (
+    append_thread_message,
+    create_thread,
+    get_thread_messages,
     stream_preliminary_assessment,
     submit_claim_for_review,
+    update_thread_meta,
 )
 from claim_assistant_web.cache import (
     cached_get_claim,
@@ -25,12 +29,6 @@ from claim_assistant_web.helpers import (
     render_api_error,
     render_role_restriction_warning,
     status_badge_style,
-)
-from claim_assistant_web.thread_store import (
-    append_thread_message,
-    create_thread,
-    get_thread_messages,
-    update_thread_meta,
 )
 
 STREAM_STEPS = [
@@ -288,7 +286,11 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
 
     saved_messages: list[dict[str, Any]] = []
     if thread_id:
-        saved_messages = get_thread_messages(thread_id)
+        messages_res = get_thread_messages(thread_id, role=role)
+        if messages_res.get("ok"):
+            saved_messages = messages_res.get("messages", [])
+        else:
+            render_api_error(messages_res, "Failed to load thread messages")
     latest_assessment: dict[str, Any] | None = None
     for msg in saved_messages:
         if msg.get("sender") == "assessment":
@@ -426,11 +428,15 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
                 title=f"{selected_claim} — Assessment",
                 claim_id=selected_claim,
             )
+            if not created.get("ok"):
+                render_api_error(created, "Failed to create thread")
+                return
             thread_id = str(created["thread_id"])
             st.session_state["active_thread_id"] = thread_id
         else:
             update_thread_meta(
                 thread_id=thread_id,
+                role=role,
                 title=f"{selected_claim} — Assessment",
                 claim_id=selected_claim,
             )
@@ -465,6 +471,7 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
                 thread_id=thread_id,
                 sender="assessment",
                 content=f"Preliminary assessment for {selected_claim}: {merged_state.get('recommendation', '')}",
+                role=role,
                 payload={
                     "claim_id": selected_claim,
                     "events": seen_events,

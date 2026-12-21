@@ -2,11 +2,10 @@ from typing import Literal
 
 import streamlit as st
 
-from claim_assistant_web.api_client import ingest_documents
+from claim_assistant_web.api_client import delete_thread, ingest_documents, list_threads
 from claim_assistant_web.cache import cached_check_health
 from claim_assistant_web.config import ROLE_LABELS
 from claim_assistant_web.helpers import render_api_error
-from claim_assistant_web.thread_store import delete_thread, list_threads
 
 
 def render_thread_list_styles() -> None:
@@ -95,12 +94,13 @@ def set_active_view(view: str) -> None:
     st.session_state["active_view"] = view
 
 
-def delete_thread_action(thread_id: str) -> None:
+def delete_thread_action(thread_id: str, role: str) -> None:
     active_thread_id = st.session_state.get("active_thread_id", "")
-    delete_thread(thread_id)
+    delete_thread(thread_id, role=role)
     if thread_id == active_thread_id:
-        remaining = list_threads(limit=1)
-        if remaining:
+        list_res = list_threads(role=role, limit=1)
+        remaining = list_res.get("threads", [])
+        if list_res.get("ok") and remaining:
             st.session_state["active_thread_id"] = remaining[0]["thread_id"]
             st.session_state["active_view"] = remaining[0]["mode"]
         else:
@@ -108,7 +108,12 @@ def delete_thread_action(thread_id: str) -> None:
             st.session_state["active_view"] = "chat"
 
 
-def render_thread_rows(items: list[dict[str, object]], active_thread_id: str, active_view: str) -> None:
+def render_thread_rows(
+    items: list[dict[str, object]],
+    active_thread_id: str,
+    active_view: str,
+    role: str,
+) -> None:
     for item in items:
         tid = str(item["thread_id"])
         mode = str(item["mode"])
@@ -136,16 +141,21 @@ def render_thread_rows(items: list[dict[str, object]], active_thread_id: str, ac
                 width="stretch",
                 type="tertiary",
                 on_click=delete_thread_action,
-                args=(tid,),
+                args=(tid, role),
             )
 
 
-def render_threads_list() -> None:
+def render_threads_list(role: str) -> None:
     active_view = str(st.session_state.get("active_view", "chat"))
     active_thread_id = str(st.session_state.get("active_thread_id", ""))
-    threads = list_threads(limit=30)
+    list_res = list_threads(role=role, limit=30)
 
     with st.container(gap=None):
+        if not list_res.get("ok"):
+            st.caption("Unable to load threads.")
+            return
+
+        threads = list_res.get("threads", [])
         if not threads:
             st.caption("No saved threads yet.")
             return
@@ -163,7 +173,7 @@ def render_threads_list() -> None:
             '<div style="font-size: 0.95rem; font-weight: 600; padding: 0.5rem 0.875rem 0.3rem 0.875rem;">Recents</div>'
         )
         if chat_threads:
-            render_thread_rows(chat_threads, active_thread_id, active_view)
+            render_thread_rows(chat_threads, active_thread_id, active_view, role)
         if chat_threads and assessment_threads:
             st.html(
                 '<div style="height: 3px; margin: 0.65rem 0.25rem; '
@@ -171,7 +181,7 @@ def render_threads_list() -> None:
                 'background-size: 10px 3px; background-repeat: repeat-x;"></div>'
             )
         if assessment_threads:
-            render_thread_rows(assessment_threads, active_thread_id, active_view)
+            render_thread_rows(assessment_threads, active_thread_id, active_view, role)
 
 
 @st.fragment
@@ -223,7 +233,7 @@ def render_sidebar() -> str:
             args=("review_audit",),
         )
 
-        render_threads_list()
+        render_threads_list(role=role)
 
         st.html('<hr style="border: none; border-top: 1px solid rgba(128, 128, 128, 0.25); margin: 0.35rem 0;" />')
         render_ingest_expander(role=role)

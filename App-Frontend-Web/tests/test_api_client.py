@@ -3,10 +3,17 @@ from typing import Any
 import httpx
 
 from claim_assistant_web.api_client import (
+    append_thread_message,
     check_health,
+    create_thread,
+    delete_thread,
+    get_thread,
+    get_thread_messages,
+    list_threads,
     stream_knowledge_query,
     stream_preliminary_assessment,
     submit_review_decision,
+    update_thread_meta,
 )
 
 
@@ -132,3 +139,64 @@ def test_stream_knowledge_query_and_error(monkeypatch: Any) -> None:
     assert len(err_events) == 1
     assert err_events[0]["event"] == "failed"
     assert err_events[0]["error_code"] == "FORBIDDEN"
+
+
+def test_threads_api_client_crud(monkeypatch: Any) -> None:
+    def _threads_handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "POST" and path == "/threads":
+            return httpx.Response(201, json={"thread_id": "chat-1", "mode": "chat", "title": "New Chat"})
+        if request.method == "GET" and path == "/threads":
+            return httpx.Response(200, json={"threads": [{"thread_id": "chat-1", "mode": "chat", "title": "New Chat"}]})
+        if request.method == "GET" and path == "/threads/chat-1":
+            return httpx.Response(200, json={"thread_id": "chat-1", "mode": "chat", "title": "New Chat"})
+        if request.method == "PATCH" and path == "/threads/chat-1":
+            return httpx.Response(200, json={"thread_id": "chat-1", "mode": "chat", "title": "Renamed"})
+        if request.method == "POST" and path == "/threads/chat-1/messages":
+            return httpx.Response(201, json={"id": 1, "thread_id": "chat-1", "sender": "user", "content": "hi"})
+        if request.method == "GET" and path == "/threads/chat-1/messages":
+            return httpx.Response(200, json={"messages": [{"id": 1, "sender": "user", "content": "hi"}]})
+        if request.method == "DELETE" and path == "/threads/chat-1":
+            return httpx.Response(200, json={"deleted": True, "thread_id": "chat-1"})
+        return httpx.Response(404, json={"error_code": "THREAD_NOT_FOUND", "message": "Thread not found"})
+
+    transport = httpx.MockTransport(_threads_handler)
+    original_client = httpx.Client
+
+    def _patched_client(*args: Any, **kwargs: Any) -> httpx.Client:
+        kwargs["transport"] = transport
+        return original_client(*args, **kwargs)
+
+    monkeypatch.setattr("claim_assistant_web.api_client.httpx.Client", _patched_client)
+
+    created = create_thread(mode="chat", role="claims_officer", title="New Chat")
+    assert created["ok"] is True
+    assert created["thread_id"] == "chat-1"
+
+    listed = list_threads(role="claims_officer", limit=10)
+    assert listed["ok"] is True
+    assert len(listed["threads"]) == 1
+
+    fetched = get_thread("chat-1", role="claims_officer")
+    assert fetched["ok"] is True
+    assert fetched["title"] == "New Chat"
+
+    updated = update_thread_meta("chat-1", role="claims_officer", title="Renamed")
+    assert updated["ok"] is True
+    assert updated["title"] == "Renamed"
+
+    appended = append_thread_message("chat-1", sender="user", content="hi", role="claims_officer")
+    assert appended["ok"] is True
+    assert appended["content"] == "hi"
+
+    messages = get_thread_messages("chat-1", role="claims_officer")
+    assert messages["ok"] is True
+    assert len(messages["messages"]) == 1
+
+    deleted = delete_thread("chat-1", role="claims_officer")
+    assert deleted["ok"] is True
+    assert deleted["deleted"] is True
+
+    missing = get_thread("missing", role="claims_officer")
+    assert missing["ok"] is False
+    assert missing["error_code"] == "THREAD_NOT_FOUND"

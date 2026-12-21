@@ -4,7 +4,13 @@ from typing import Any
 
 import streamlit as st
 
-from claim_assistant_web.api_client import stream_knowledge_query
+from claim_assistant_web.api_client import (
+    append_thread_message,
+    create_thread,
+    get_thread_messages,
+    stream_knowledge_query,
+    update_thread_meta,
+)
 from claim_assistant_web.cache import get_chat_executor
 from claim_assistant_web.components.citations import (
     format_inline_citations,
@@ -12,13 +18,7 @@ from claim_assistant_web.components.citations import (
     render_citations,
 )
 from claim_assistant_web.config import ROLE_ACCESS_LEVELS, SOURCE_TYPES, TOP_K
-from claim_assistant_web.helpers import record_correlation_id
-from claim_assistant_web.thread_store import (
-    append_thread_message,
-    create_thread,
-    get_thread_messages,
-    update_thread_meta,
-)
+from claim_assistant_web.helpers import record_correlation_id, render_api_error
 
 
 def _resolve_future_result(future: Any) -> dict[str, Any]:
@@ -137,6 +137,7 @@ def _persist_chat_job_result(thread_id: str, job: dict[str, Any], response: dict
             thread_id=thread_id,
             sender="assistant",
             content=f"{err_code}: {err_msg}",
+            role=job["role"],
             payload={
                 "is_error": True,
                 "steps": response.get("steps", []),
@@ -157,6 +158,7 @@ def _persist_chat_job_result(thread_id: str, job: dict[str, Any], response: dict
         thread_id=thread_id,
         sender="assistant",
         content=answer_text,
+        role=job["role"],
         payload={
             "citations": citations,
             "applied_filters": applied_filters,
@@ -250,12 +252,18 @@ def _handle_chat_prompt(prompt: str, thread: dict[str, Any], role: str) -> None:
 
     if not thread_id:
         created = create_thread(mode="chat", role=role, title=short_title)
+        if not created.get("ok"):
+            render_api_error(created, "Failed to create thread")
+            return
         thread_id = str(created["thread_id"])
         st.session_state["active_thread_id"] = thread_id
     elif str(thread.get("title", "")) == "New Policy Chat":
-        update_thread_meta(thread_id=thread_id, title=short_title)
+        update_thread_meta(thread_id=thread_id, role=role, title=short_title)
 
-    append_thread_message(thread_id=thread_id, sender="user", content=prompt)
+    append_res = append_thread_message(thread_id=thread_id, sender="user", content=prompt, role=role)
+    if not append_res.get("ok"):
+        render_api_error(append_res, "Failed to save message")
+        return
 
     steps: list[dict[str, str]] = []
     steps_lock = threading.Lock()
@@ -291,7 +299,11 @@ def render_chat_view(thread: dict[str, Any], role: str) -> None:
 
     messages: list[dict[str, Any]] = []
     if thread_id:
-        messages = get_thread_messages(thread_id)
+        messages_res = get_thread_messages(thread_id, role=role)
+        if messages_res.get("ok"):
+            messages = messages_res.get("messages", [])
+        else:
+            render_api_error(messages_res, "Failed to load messages")
 
     pending_jobs = st.session_state.get("pending_chat_jobs", {})
     has_activity = bool(messages) or (bool(thread_id) and thread_id in pending_jobs)
