@@ -17,8 +17,13 @@ def delete_file_if_exists(file_path: Path) -> bool:
         file_path.unlink()
         logger.info("Deleted file: %s", file_path)
         return True
-    except PermissionError:
-        logger.error("Could not delete %s because it is in use. Stop the backend server first.", file_path)
+    except PermissionError as exc:
+        logger.error(
+            "Permission denied deleting %s (%s). Stop the backend server if running, "
+            "or re-run with sudo if Docker created it as root.",
+            file_path,
+            exc,
+        )
         return False
 
 
@@ -31,8 +36,13 @@ def delete_directory_if_exists(dir_path: Path) -> bool:
         shutil.rmtree(dir_path)
         logger.info("Deleted directory: %s", dir_path)
         return True
-    except PermissionError:
-        logger.error("Could not delete %s because it is in use. Stop the backend server first.", dir_path)
+    except PermissionError as exc:
+        logger.error(
+            "Permission denied deleting %s (%s). Stop the backend server if running, "
+            "or re-run with sudo if Docker created it as root.",
+            dir_path,
+            exc,
+        )
         return False
 
 
