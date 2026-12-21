@@ -234,7 +234,11 @@ def _render_assessment_cards(state: dict[str, Any]) -> None:
         with st.container(border=True, height="stretch"):
             st.markdown("#### :material/fact_check: Evidence & SOP")
             evidence_findings = state.get("evidence_findings") or {}
-            missing = evidence_findings.get("evidence_missing", [])
+            if "evidence_missing" in evidence_findings:
+                missing = evidence_findings.get("evidence_missing") or []
+            else:
+                claim = state.get("claim") or {}
+                missing = claim.get("evidence_missing") or []
             st.metric("Missing items", len(missing))
             if missing:
                 st.warning(f"Missing: {', '.join(missing)}", icon=":material/warning:")
