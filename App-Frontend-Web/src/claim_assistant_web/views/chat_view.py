@@ -208,9 +208,28 @@ def _render_empty_chat(placeholder_text: str) -> str | None:
         return st.chat_input(placeholder_text)
 
 
+def _inject_chat_alignment_styles() -> None:
+    st.html(
+        """
+        <style>
+        .stChatMessage:has([data-testid="stChatMessageAvatarUser"]) {
+            display: flex;
+            flex-direction: row-reverse;
+            align-items: end;
+        }
+
+        [data-testid="stChatMessageAvatarUser"] + [data-testid="stChatMessageContent"] * {
+            text-align: right;
+        }
+        </style>
+        """
+    )
+
+
 def _render_chat_history(messages: list[dict[str, Any]]) -> None:
     st.subheader("Chat about policies and claims")
     inject_citation_styles()
+    _inject_chat_alignment_styles()
     for msg_index, msg in enumerate(messages):
         sender = str(msg["sender"])
         content = str(msg["content"])
