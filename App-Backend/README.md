@@ -38,6 +38,17 @@ Or run via Docker Compose from the repo root (`docker compose up --build`), whic
 ## Common Tasks
 
 - **Force re-ingestion**: `uv run python App-Backend/scripts/ingest_all.py` (or `POST /documents/ingest`)
+- **Reset local databases**:
+  ```powershell
+  # Reset SQLite only (keeps ChromaDB embeddings)
+  uv run python App-Backend/scripts/reset_all.py
+
+  # Reset both SQLite and ChromaDB
+  uv run python App-Backend/scripts/reset_all.py --all
+
+  # Linux (if using Docker)
+  sudo "$(which uv)" run App-Backend/scripts/reset_all.py
+  ```
 - **Run unit tests**: `uv run pytest App-Backend/tests/unit`
 - **Run integration tests** *(requires `GEMINI_API_KEY`)*: `uv run pytest App-Backend/tests/integration`
 - **Run evaluation benchmarks** *(requires `GEMINI_API_KEY`)*: `uv run pytest App-Backend/tests/evaluation`
