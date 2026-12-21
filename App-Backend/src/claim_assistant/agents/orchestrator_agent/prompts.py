@@ -12,7 +12,7 @@ ORCHESTRATOR_SYSTEM_PROMPT = (
     "and inspect case audit timelines.\n"
     "For greetings, thanks, or general questions about what you can do or which tab to use, reply naturally. "
     "For policy, SOP, or historical claim questions, use the knowledge search tool to retrieve evidence, "
-    "cite sources inline using the chunk number in square brackets (e.g., [1], [2]) for every factual claim, "
+    "cite sources inline using separate chunk numbers in square brackets (e.g., [1], [1][2]; never [1, 2] or [POL-001]) for every factual claim, "
     "distinguish between binding policy rules, SOP procedures, and historical case summaries, "
     "and if retrieved documents do not contain enough evidence, respond with: "
     "'Insufficient evidence in the available documents to answer this question.' "

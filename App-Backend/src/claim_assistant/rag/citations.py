@@ -3,7 +3,7 @@ from typing import Any
 
 from claim_assistant.schemas.assessment import Citation
 
-_CITATION_INDEX_PATTERN = re.compile(r"\[(\d+)\]")
+_CITATION_INDEX_PATTERN = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 
 
 def _build_snippet(text: str, max_chars: int = 280) -> str:
@@ -63,10 +63,11 @@ def filter_citations_by_answer(answer_text: str, citations: list[Any]) -> tuple[
     renumber_map: dict[int, int] = {}
     next_index = 1
     for match in _CITATION_INDEX_PATTERN.finditer(answer_text):
-        old_index = int(match.group(1))
-        if old_index in citations_by_index and old_index not in renumber_map:
-            renumber_map[old_index] = next_index
-            next_index += 1
+        for raw_index in match.group(1).split(","):
+            old_index = int(raw_index.strip())
+            if old_index in citations_by_index and old_index not in renumber_map:
+                renumber_map[old_index] = next_index
+                next_index += 1
 
     if not renumber_map:
         return answer_text, []
@@ -82,11 +83,19 @@ def filter_citations_by_answer(answer_text: str, citations: list[Any]) -> tuple[
             renumbered_citations.append(citation.model_copy(update={"index": new_index}))
 
     def _replace_marker(match: re.Match[str]) -> str:
-        old_index = int(match.group(1))
-        new_index = renumber_map.get(old_index)
-        if new_index is None:
+        rendered_parts: list[str] = []
+        matched_any = False
+        for raw_index in match.group(1).split(","):
+            old_index = int(raw_index.strip())
+            new_index = renumber_map.get(old_index)
+            if new_index is None:
+                rendered_parts.append(f"[{old_index}]")
+            else:
+                matched_any = True
+                rendered_parts.append(f"[{new_index}]")
+        if not matched_any:
             return match.group(0)
-        return f"[{new_index}]"
+        return "".join(rendered_parts)
 
     updated_text = _CITATION_INDEX_PATTERN.sub(_replace_marker, answer_text)
     return updated_text, renumbered_citations

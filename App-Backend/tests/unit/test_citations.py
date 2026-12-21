@@ -65,7 +65,7 @@ def test_format_context_and_prompt_use_numbered_chunk_citations() -> None:
 
     assert "[1] [POL-001 | policy | Motor Policy | Section 2 | Page 4]" in context
     assert "Windscreen damage is covered." in context
-    assert "chunk number in square brackets (e.g., [1], [2])" in prompt
+    assert "chunk numbers in square brackets (e.g., [1], [1][2]; never [1, 2] or [POL-001])" in prompt
 
 
 def test_extract_chunks_and_citations_from_tool_messages() -> None:
