@@ -130,16 +130,19 @@ def _render_claim_record_card(
             st.write(description)
 
 
-def _find_submitted_review(claim_id: str, thread_id: str, role: str) -> dict[str, Any] | None:
+def _find_submitted_review(
+    claim_id: str, thread_id: str, role: str, assessment_id: str | None
+) -> dict[str, Any] | None:
     response = cached_list_reviews(role=role, status=None)
     if not response.get("ok"):
         return None
     reviews = response.get("reviews", [])
     for review in reviews:
-        if thread_id and str(review.get("thread_id", "")) == thread_id:
-            return review
-    for review in reviews:
-        if str(review.get("claim_id", "")) == claim_id:
+        if review.get("thread_id") != thread_id or review.get("claim_id") != claim_id:
+            continue
+        if review.get("assessment_id") == assessment_id or (
+            assessment_id is None and review.get("assessment_id") == thread_id
+        ):
             return review
     return None
 
@@ -304,6 +307,7 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
     if latest_assessment is not None:
         payload = latest_assessment.get("payload", {})
         assessed_state = payload.get("state", {})
+        assessment_id = assessed_state.get("assessment_id")
         events_list = payload.get("events", [])
         assessed_claim_id = str(payload.get("claim_id") or thread.get("claim_id") or "CLM-1004")
 
@@ -313,6 +317,7 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
             claim_id=assessed_claim_id,
             thread_id=thread_id,
             role=role,
+            assessment_id=assessment_id,
         )
 
         claim_detail = cached_get_claim(claim_id=assessed_claim_id, role=role)
@@ -333,10 +338,12 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
         if submitted_review is None:
             with st.container(border=True):
                 st.markdown("#### Submit for human review")
-                default_idem_key = f"idem-{assessed_claim_id}-{thread_id}"
+                default_idem_key = f"idem-{assessed_claim_id}-{assessment_id or thread_id}"
                 col_idem, col_submit = st.columns([3, 1], vertical_alignment="bottom")
                 with col_idem:
-                    idem_key = st.text_input("Idempotency key", value=default_idem_key, key=f"idem_{thread_id}")
+                    idem_key = st.text_input(
+                        "Idempotency key", value=default_idem_key, key=f"idem_{assessment_id or thread_id}"
+                    )
                 with col_submit:
                     submit_clicked = st.button(
                         "Submit for review",
@@ -354,6 +361,7 @@ def render_assessment_view(thread: dict[str, Any], role: str) -> None:
                         summary=str(assessed_state.get("summary", "")),
                         idempotency_key=idem_key.strip() or f"idem-{uuid.uuid4().hex[:6]}",
                         role=role,
+                        assessment_id=assessment_id,
                     )
                     record_correlation_id(res)
                     if res.get("ok"):

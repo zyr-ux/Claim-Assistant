@@ -238,6 +238,8 @@ def submit_claim_for_review(
     role: str,
     base_url: str = API_BASE_URL,
     timeout: float = 30.0,
+    *,
+    assessment_id: str | None = None,
 ) -> dict[str, Any]:
     safe_claim_id = quote(claim_id, safe="")
     payload = {
@@ -246,6 +248,8 @@ def submit_claim_for_review(
         "summary": summary,
         "idempotency_key": idempotency_key,
     }
+    if assessment_id is not None:
+        payload["assessment_id"] = assessment_id
     return _request(
         "POST",
         f"/claims/{safe_claim_id}/submit-for-review",

@@ -224,6 +224,7 @@ def test_assessment_view_renders_saved_assessment_results(monkeypatch: Any) -> N
             "claim_id": "CLM-1004",
             "events": ["claim_loaded", "policy_checked", "evidence_retrieved", "estimate_calculated"],
             "state": {
+                "assessment_id": "assessment-current",
                 "recommendation": "approve",
                 "summary": "Front bumper collision is covered under policy [1].",
                 "policy_check": {"coverage_result": "covered", "rule_ids": ["POL-R1"]},
@@ -266,9 +267,18 @@ def test_assessment_view_renders_saved_assessment_results(monkeypatch: Any) -> N
                 "ok": True,
                 "reviews": [
                     {
+                        "review_id": "REV-OLDER",
+                        "claim_id": "CLM-1004",
+                        "thread_id": thread_id,
+                        "assessment_id": "assessment-older",
+                        "status": "completed",
+                        "decision": "reject",
+                    },
+                    {
                         "review_id": "REV-1004",
                         "claim_id": "CLM-1004",
                         "thread_id": thread_id,
+                        "assessment_id": "assessment-current",
                         "status": "pending",
                     }
                 ],
