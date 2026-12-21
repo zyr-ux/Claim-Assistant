@@ -3,6 +3,7 @@ from claim_assistant.api.routes.claims import router as claims_router
 from claim_assistant.api.routes.documents import router as documents_router
 from claim_assistant.api.routes.knowledge import router as knowledge_router
 from claim_assistant.api.routes.reviews import router as reviews_router
+from claim_assistant.api.routes.threads import router as threads_router
 
 __all__ = [
     "audit_router",
@@ -10,4 +11,5 @@ __all__ = [
     "documents_router",
     "knowledge_router",
     "reviews_router",
+    "threads_router",
 ]

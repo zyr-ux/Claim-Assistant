@@ -1,15 +1,13 @@
 from typing import Any, cast
 
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 
 from claim_assistant.agents.assessment_agent.routing import route_after_assessment
 from claim_assistant.agents.assessment_agent.state import ClaimAssessmentState
+from claim_assistant.config.database import get_checkpointer
 
-_DEFAULT_CHECKPOINTER = MemorySaver()
 
-
-def build_claim_graph(checkpointer: MemorySaver | None = None):
+def build_claim_graph(checkpointer: Any = None):
     from claim_assistant.agents.assessment_agent.nodes import (
         assessment_agent_node,
         assessment_tools_node,
@@ -53,5 +51,5 @@ def build_claim_graph(checkpointer: MemorySaver | None = None):
 
     saver = checkpointer
     if saver is None:
-        saver = _DEFAULT_CHECKPOINTER
+        saver = get_checkpointer()
     return graph.compile(checkpointer=saver)

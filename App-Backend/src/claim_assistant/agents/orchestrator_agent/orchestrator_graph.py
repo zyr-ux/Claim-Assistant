@@ -6,16 +6,16 @@ from typing import Annotated, Any, cast
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from typing_extensions import TypedDict
 
-from claim_assistant.agents.assessment_agent.assessment_graph import _DEFAULT_CHECKPOINTER, build_claim_graph
+from claim_assistant.agents.assessment_agent.assessment_graph import build_claim_graph
 from claim_assistant.agents.assessment_agent.state import build_initial_claim_state
 from claim_assistant.agents.chat_agent.chat_graph import build_chat_graph
 from claim_assistant.agents.guardrails import validate_user_input
 from claim_assistant.agents.orchestrator_agent.prompts import ORCHESTRATOR_ROUTING_PROMPT, ORCHESTRATOR_SYSTEM_PROMPT
 from claim_assistant.agents.react_loop import parse_tool_message_content
+from claim_assistant.config.database import get_checkpointer
 from claim_assistant.config.settings import GEMINI_CHAT_MODEL
 from claim_assistant.schemas.agents import RouteDecision
 
@@ -167,7 +167,7 @@ def claim_agent_node(state: OrchestratorState) -> dict[str, Any]:
             "events": ["redirected:assessment_tab"],
         }
 
-    claim_graph = build_claim_graph(checkpointer=_DEFAULT_CHECKPOINTER)
+    claim_graph = build_claim_graph()
     thread_id = state.get("thread_id", "default")
     system_prompt = state.get("system_prompt") or ORCHESTRATOR_SYSTEM_PROMPT
     initial_state = build_initial_claim_state(
@@ -186,7 +186,7 @@ def claim_agent_node(state: OrchestratorState) -> dict[str, Any]:
     }
 
 
-def build_orchestrator_graph(checkpointer: MemorySaver | None = None):
+def build_orchestrator_graph(checkpointer: Any = None):
     graph = StateGraph(cast(Any, OrchestratorState))
     graph.add_node("input_guardrail", input_guardrail_node)
     graph.add_node("route", route_node)
@@ -215,7 +215,7 @@ def build_orchestrator_graph(checkpointer: MemorySaver | None = None):
 
     saver = checkpointer
     if saver is None:
-        saver = _DEFAULT_CHECKPOINTER
+        saver = get_checkpointer()
     return graph.compile(checkpointer=saver)
 
 

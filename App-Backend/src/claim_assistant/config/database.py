@@ -7,10 +7,13 @@ from pathlib import Path
 from typing import Any
 
 import chromadb
+from langgraph.checkpoint.sqlite import SqliteSaver
 
 from claim_assistant.config.settings import CHROMA_COLLECTION_NAME, CHROMA_DIR, SQLITE_DB_PATH
 
 _CHROMA_CLIENTS: dict[str, Any] = {}
+_CHECKPOINTERS: dict[str, SqliteSaver] = {}
+_CHECKPOINTER_LOCK = threading.Lock()
 _WRITE_THREAD_LOCK = threading.Lock()
 
 
@@ -19,9 +22,26 @@ def get_sqlite_connection(db_path: Path | None = None) -> sqlite3.Connection:
     if target is None:
         target = SQLITE_DB_PATH
     target.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(target))
+    conn = sqlite3.connect(str(target), check_same_thread=False)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def get_checkpointer(db_path: Path | None = None) -> SqliteSaver:
+    target = db_path
+    if target is None:
+        target = SQLITE_DB_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    cache_key = str(target.resolve())
+    with _CHECKPOINTER_LOCK:
+        if cache_key not in _CHECKPOINTERS:
+            conn = get_sqlite_connection(target)
+            saver = SqliteSaver(conn)
+            saver.setup()
+            _CHECKPOINTERS[cache_key] = saver
+        return _CHECKPOINTERS[cache_key]
 
 
 def get_chroma_client(persist_dir: Path | None = None) -> Any:

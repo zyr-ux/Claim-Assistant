@@ -12,6 +12,7 @@ from claim_assistant.api.routes import (
     documents_router,
     knowledge_router,
     reviews_router,
+    threads_router,
 )
 from claim_assistant.config.database import get_chroma_collection, get_sqlite_connection
 from claim_assistant.config.logging_config import get_logger
@@ -134,6 +135,7 @@ def create_app() -> FastAPI:
     application.include_router(claims_router)
     application.include_router(reviews_router)
     application.include_router(audit_router)
+    application.include_router(threads_router)
     return application
 
 

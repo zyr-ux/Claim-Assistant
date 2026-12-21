@@ -5,7 +5,6 @@ from typing import Annotated, Any, cast
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.tools import tool
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 from typing_extensions import TypedDict
@@ -17,12 +16,12 @@ from claim_assistant.agents.react_loop import (
     extract_chunks_and_citations_from_messages,
     should_continue_tools,
 )
+from claim_assistant.config.database import get_checkpointer
 from claim_assistant.config.settings import CHROMA_COLLECTION_NAME, GEMINI_CHAT_MODEL
 from claim_assistant.rag.answer_generator import extract_text_content, format_context, generate_grounded_answer
 from claim_assistant.rag.citations import filter_citations_by_answer
 from claim_assistant.retrieval.retriever import hybrid_retrieve
 
-_DEFAULT_CHAT_CHECKPOINTER = MemorySaver()
 _DEFAULT_GENERATE_GROUNDED_ANSWER = generate_grounded_answer
 
 
@@ -269,7 +268,10 @@ def build_chat_graph(checkpointer: Any = None):
     graph.add_edge("chat_tools", "chat_agent")
     graph.add_edge("force_finalize", "finalize_chat")
     graph.add_edge("finalize_chat", END)
-    return graph.compile(checkpointer=checkpointer or _DEFAULT_CHAT_CHECKPOINTER)
+    saver = checkpointer
+    if saver is None:
+        saver = get_checkpointer()
+    return graph.compile(checkpointer=saver)
 
 
 def run_chat_graph(
