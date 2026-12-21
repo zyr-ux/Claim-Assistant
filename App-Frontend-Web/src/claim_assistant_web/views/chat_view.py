@@ -238,20 +238,19 @@ def _render_header_title(title: str) -> None:
     st.html(
         f"""
         <style>
-        header[data-testid="stHeader"] {{
+        header[data-testid="stHeader"] [data-testid="stToolbar"] > div {{
             display: flex;
             align-items: center;
-            justify-content: space-between;
-            padding-inline: 1rem;
             gap: 1rem;
+            width: 100%;
         }}
 
-        header[data-testid="stHeader"] > * {{
+        header[data-testid="stHeader"] [data-testid="stToolbar"] > div > :first-child {{
+            order: 0;
             flex: 0 0 auto;
-            width: auto;
         }}
 
-        header[data-testid="stHeader"]::before {{
+        header[data-testid="stHeader"] [data-testid="stToolbar"] > div::before {{
             content: "{css_title}";
             order: 1;
             flex: 1 1 auto;
@@ -264,8 +263,9 @@ def _render_header_title(title: str) -> None:
             min-width: 0;
         }}
 
-        header[data-testid="stHeader"] [data-testid="stToolbar"] {{
+        header[data-testid="stHeader"] [data-testid="stToolbar"] > div > :last-child {{
             order: 2;
+            flex: 0 0 auto;
         }}
         </style>
         """
