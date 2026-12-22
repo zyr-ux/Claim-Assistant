@@ -6,16 +6,16 @@ Claim Assistant is an internal **Motor Claims Resolution Assistant** for **North
 
 ```mermaid
 flowchart TD
-    Req["User / FastAPI Request (prompt, role, session_id, claim_id)"] --> Guard["Input Guardrail (length & injection check)"]
-    Guard --> Orch["Orchestrator Agent (System Prompt & Structured Routing)"]
+    Req["User query (Streamlit UI -> FastAPI Request)"] --> Guard["Input guardrail"]
+    Guard --> Orch["Orchestrator Agent"]
 
-    Orch -->|"general chat / greetings / policy & SOP Q&A"| Chat["Chat Sub-Agent: chat_agent (System Prompt + bind_tools)"]
-    Orch -->|"claim assessment / CLM-XXXX"| Assess["Assessment Sub-Agent: assessment_agent (System Prompt + bind_tools)"]
+    Orch -->|"General chat / greetings"| Chat["Chat Sub-Agent + Tools"]
+    Orch -->|"Claim assessment pipeline"| Assess["Assessment Sub-Agent + Tools"]
 
-    Chat -->|"Decides if/when to call tool (no tool for 'hi', RAG for policy/SOP)"| ChatTools["tool_search_knowledge (Hybrid RAG) + Citation Filter"]
+    Chat -->|"Decides if/when to call tool"| ChatTools["Search knowledge tool (Hybrid RAG) + Citation Filter"]
 
-    Assess -->|"Deterministic checks and bounded evidence search"| AssessTools["Claim, policy and estimate tools + tool_search_knowledge"]
-    Assess -->|"when assessment ready"| HITL["human_review (LangGraph interrupt) -> SQLite Reviews & Audit"]
+    Assess -->|"Deterministic checks and evidence search"| AssessTools["Claim, policy, estimate and search knowledge tools"]
+    Assess -->|"When assessment is ready"| HITL["Human review (LangGraph interrupt) -> Reviews & Audit"]
 ```
 
 ---
