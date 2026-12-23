@@ -5,12 +5,12 @@ description = "Claim Assistant — LTM Incremental Project"
 authors = [{ name = "Siddhartha Saha", email = "siddharthasxi2003@gmail.com" }]
 requires-python = ">=3.12"
 dependencies = [
-    "chromadb>=1.5.9",
     "datasets>=5.2.0",
     "fastapi>=0.168.0",
     "google-adk>=2.16.1",
     "httpx>=0.29.0",
     "ipykernel>=7.4.0",
+    "langchain-chroma>=1.2.0",
     "langchain-community>=0.4.2",
     "langchain-core>=1.9.2",
     "langchain-google-genai>=4.6.0",
