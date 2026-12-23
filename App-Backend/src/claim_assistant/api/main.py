@@ -1,6 +1,7 @@
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -10,19 +11,42 @@ from claim_assistant.api.routes import (
     audit_router,
     claims_router,
     documents_router,
+    evaluation_router,
     knowledge_router,
     reviews_router,
     threads_router,
 )
 from claim_assistant.config.database import get_chroma_collection, get_sqlite_connection
 from claim_assistant.config.logging_config import get_logger
+from claim_assistant.config.settings import GEMINI_API_KEY
 from claim_assistant.schemas.api import HealthResponse
+from claim_assistant.services.knowledge_service import ingest_knowledge_corpus
 
 logger = get_logger(__name__)
 
 
+@asynccontextmanager
+async def _app_lifespan(application: FastAPI) -> AsyncIterator[None]:
+    del application
+    if not GEMINI_API_KEY:
+        raise RuntimeError("GEMINI_API_KEY is not configured.")
+    try:
+        collection = get_chroma_collection()
+        if collection.count() == 0:
+            logger.info("chroma_collection_empty running_startup_ingestion=true")
+            result = ingest_knowledge_corpus()
+            logger.info(
+                "startup_ingestion_complete indexed_chunks=%s valid_documents=%s",
+                result.get("indexed_chunks", 0),
+                result.get("valid_documents", 0),
+            )
+    except Exception as exc:
+        logger.error("startup_ingestion_failed error=%s", type(exc).__name__)
+    yield
+
+
 def create_app() -> FastAPI:
-    application = FastAPI(title="Claim Assistant API", version="0.1.0")
+    application = FastAPI(title="Claim Assistant API", version="0.1.0", lifespan=_app_lifespan)
 
     @application.middleware("http")
     async def request_logging_middleware(
@@ -135,6 +159,7 @@ def create_app() -> FastAPI:
     application.include_router(claims_router)
     application.include_router(reviews_router)
     application.include_router(audit_router)
+    application.include_router(evaluation_router)
     application.include_router(threads_router)
     return application
 

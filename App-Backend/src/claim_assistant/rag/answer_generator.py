@@ -1,11 +1,20 @@
 from typing import Any
 
 from langchain_google_genai import ChatGoogleGenerativeAI
+from pydantic import BaseModel, Field
 
 from claim_assistant.config.settings import GEMINI_CHAT_MODEL
 from claim_assistant.rag.citations import extract_citations, filter_citations_by_answer
 from claim_assistant.rag.prompts import build_rag_prompt
 from claim_assistant.schemas.assessment import Citation
+
+
+class GroundedAnswer(BaseModel):
+    answer: str = Field(description="Grounded answer citing document IDs like [POL-001].")
+    cited_document_ids: list[str] = Field(
+        default_factory=list,
+        description="List of document IDs actually cited in the answer.",
+    )
 
 
 def format_context(chunks: list[dict[str, Any]], start_index: int = 1) -> str:
@@ -53,8 +62,17 @@ def generate_grounded_answer(
     if llm is None:
         llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
 
-    response = llm.invoke(prompt)
-    raw_content = getattr(response, "content", response)
-    answer_text = extract_text_content(raw_content)
+    if llm_client is None and hasattr(llm, "with_structured_output"):
+        structured_llm = llm.with_structured_output(GroundedAnswer, method="json_schema")
+        structured_result = structured_llm.invoke(prompt)
+        if isinstance(structured_result, GroundedAnswer):
+            answer_text = structured_result.answer
+        else:
+            raw_content = getattr(structured_result, "content", structured_result)
+            answer_text = extract_text_content(raw_content)
+    else:
+        response = llm.invoke(prompt)
+        raw_content = getattr(response, "content", response)
+        answer_text = extract_text_content(raw_content)
     answer_text, citations = filter_citations_by_answer(answer_text, extract_citations(chunks))
     return answer_text, citations
