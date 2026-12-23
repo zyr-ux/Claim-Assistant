@@ -1,42 +1,13 @@
 import json
-import sqlite3
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from claim_assistant.config.database import get_checkpointer, get_sqlite_connection
+from sqlalchemy import delete, select, update
 
-
-def _connect(db_path: Path | None = None) -> sqlite3.Connection:
-    conn = get_sqlite_connection(db_path)
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS threads (
-            thread_id TEXT PRIMARY KEY,
-            mode TEXT NOT NULL,
-            title TEXT NOT NULL,
-            role TEXT NOT NULL,
-            claim_id TEXT,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        )
-        """
-    )
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS thread_messages (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            thread_id TEXT NOT NULL,
-            sender TEXT NOT NULL,
-            content TEXT NOT NULL,
-            payload_json TEXT NOT NULL,
-            created_at TEXT NOT NULL
-        )
-        """
-    )
-    conn.commit()
-    return conn
+from claim_assistant.config.database import get_checkpointer, get_session_factory
+from claim_assistant.models import Thread, ThreadMessage
 
 
 def create_thread(
@@ -45,71 +16,37 @@ def create_thread(
     title: str | None = None,
     claim_id: str | None = None,
     db_path: Path | None = None,
-) -> dict[str, Any]:
+) -> Thread:
     prefix = "chat"
     default_title = "New Policy Chat"
     if mode == "assessment":
         prefix = "assess"
         default_title = "New Claim Assessment"
 
-    effective_title = default_title
-    if title is not None and title.strip():
-        effective_title = title.strip()
-
-    thread_id = f"{prefix}-{uuid.uuid4().hex[:8]}"
     now = datetime.now(UTC).isoformat()
-
-    conn = _connect(db_path)
-    try:
-        conn.execute(
-            """
-            INSERT INTO threads (thread_id, mode, title, role, claim_id, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (thread_id, mode, effective_title, role, claim_id, now, now),
-        )
-        conn.commit()
-        row = conn.execute(
-            "SELECT * FROM threads WHERE thread_id = ?",
-            (thread_id,),
-        ).fetchone()
-        if row is None:
-            return {}
-        return dict(row)
-    finally:
-        conn.close()
+    thread = Thread(
+        thread_id=f"{prefix}-{uuid.uuid4().hex[:8]}",
+        mode=mode,
+        title=(title or "").strip() or default_title,
+        role=role,
+        claim_id=claim_id,
+        created_at=now,
+        updated_at=now,
+    )
+    with get_session_factory(db_path).begin() as session:
+        session.add(thread)
+        return thread
 
 
-def list_threads(
-    limit: int = 30,
-    db_path: Path | None = None,
-) -> list[dict[str, Any]]:
-    conn = _connect(db_path)
-    try:
-        rows = conn.execute(
-            "SELECT * FROM threads ORDER BY updated_at DESC LIMIT ?",
-            (limit,),
-        ).fetchall()
-        items: list[dict[str, Any]] = []
-        for row in rows:
-            items.append(dict(row))
-        return items
-    finally:
-        conn.close()
+def list_threads(limit: int = 30, db_path: Path | None = None) -> list[Thread]:
+    statement = select(Thread).order_by(Thread.updated_at.desc()).limit(limit)
+    with get_session_factory(db_path)() as session:
+        return list(session.scalars(statement))
 
 
-def get_thread(thread_id: str, db_path: Path | None = None) -> dict[str, Any] | None:
-    conn = _connect(db_path)
-    try:
-        row = conn.execute(
-            "SELECT * FROM threads WHERE thread_id = ?",
-            (thread_id,),
-        ).fetchone()
-        if row is None:
-            return None
-        return dict(row)
-    finally:
-        conn.close()
+def get_thread(thread_id: str, db_path: Path | None = None) -> Thread | None:
+    with get_session_factory(db_path)() as session:
+        return session.get(Thread, thread_id)
 
 
 def update_thread_meta(
@@ -117,40 +54,16 @@ def update_thread_meta(
     title: str | None = None,
     claim_id: str | None = None,
     db_path: Path | None = None,
-) -> dict[str, Any] | None:
-    conn = _connect(db_path)
-    try:
-        existing = conn.execute(
-            "SELECT * FROM threads WHERE thread_id = ?",
-            (thread_id,),
-        ).fetchone()
-        if existing is None:
-            return None
+) -> Thread | None:
+    changes = {"updated_at": datetime.now(UTC).isoformat()}
+    if title is not None:
+        changes["title"] = title
+    if claim_id is not None:
+        changes["claim_id"] = claim_id
 
-        now = datetime.now(UTC).isoformat()
-        assignments: list[str] = []
-        params: list[str] = []
-        if title is not None:
-            assignments.append("title = ?")
-            params.append(title)
-        if claim_id is not None:
-            assignments.append("claim_id = ?")
-            params.append(claim_id)
-        assignments.append("updated_at = ?")
-        params.append(now)
-        params.append(thread_id)
-        sql = f"UPDATE threads SET {', '.join(assignments)} WHERE thread_id = ?"
-        conn.execute(sql, tuple(params))
-        conn.commit()
-        row = conn.execute(
-            "SELECT * FROM threads WHERE thread_id = ?",
-            (thread_id,),
-        ).fetchone()
-        if row is None:
-            return None
-        return dict(row)
-    finally:
-        conn.close()
+    statement = update(Thread).where(Thread.thread_id == thread_id).values(**changes).returning(Thread)
+    with get_session_factory(db_path).begin() as session:
+        return session.scalars(statement).one_or_none()
 
 
 def append_thread_message(
@@ -159,76 +72,38 @@ def append_thread_message(
     content: str,
     payload: dict[str, Any] | None = None,
     db_path: Path | None = None,
-) -> dict[str, Any] | None:
-    conn = _connect(db_path)
-    try:
-        existing = conn.execute(
-            "SELECT thread_id FROM threads WHERE thread_id = ?",
-            (thread_id,),
-        ).fetchone()
-        if existing is None:
+) -> ThreadMessage | None:
+    now = datetime.now(UTC).isoformat()
+    touch_thread = (
+        update(Thread).where(Thread.thread_id == thread_id).values(updated_at=now).returning(Thread.thread_id)
+    )
+    with get_session_factory(db_path).begin() as session:
+        if session.scalars(touch_thread).one_or_none() is None:
             return None
 
-        now = datetime.now(UTC).isoformat()
-        payload_data: dict[str, Any] = {}
-        if payload is not None:
-            payload_data = payload
-        cursor = conn.execute(
-            """
-            INSERT INTO thread_messages (thread_id, sender, content, payload_json, created_at)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (thread_id, sender, content, json.dumps(payload_data, default=str), now),
+        message = ThreadMessage(
+            thread_id=thread_id,
+            sender=sender,
+            content=content,
+            payload=json.loads(json.dumps(payload if payload is not None else {}, default=str)),
+            created_at=now,
         )
-        conn.execute(
-            "UPDATE threads SET updated_at = ? WHERE thread_id = ?",
-            (now, thread_id),
-        )
-        conn.commit()
-        row = conn.execute(
-            "SELECT * FROM thread_messages WHERE id = ?",
-            (cursor.lastrowid,),
-        ).fetchone()
-        if row is None:
-            return None
-        item = dict(row)
-        item["payload"] = json.loads(item.pop("payload_json"))
-        return item
-    finally:
-        conn.close()
+        session.add(message)
+        return message
 
 
-def get_thread_messages(
-    thread_id: str,
-    db_path: Path | None = None,
-) -> list[dict[str, Any]]:
-    conn = _connect(db_path)
-    try:
-        rows = conn.execute(
-            "SELECT * FROM thread_messages WHERE thread_id = ? ORDER BY id ASC",
-            (thread_id,),
-        ).fetchall()
-        messages: list[dict[str, Any]] = []
-        for row in rows:
-            item = dict(row)
-            item["payload"] = json.loads(item.pop("payload_json"))
-            messages.append(item)
-        return messages
-    finally:
-        conn.close()
+def get_thread_messages(thread_id: str, db_path: Path | None = None) -> list[ThreadMessage]:
+    statement = select(ThreadMessage).where(ThreadMessage.thread_id == thread_id).order_by(ThreadMessage.id)
+    with get_session_factory(db_path)() as session:
+        return list(session.scalars(statement))
 
 
 def delete_thread(thread_id: str, db_path: Path | None = None) -> bool:
-    conn = _connect(db_path)
-    try:
-        conn.execute("DELETE FROM thread_messages WHERE thread_id = ?", (thread_id,))
-        cursor = conn.execute("DELETE FROM threads WHERE thread_id = ?", (thread_id,))
-        conn.commit()
-        deleted = cursor.rowcount > 0
-    finally:
-        conn.close()
+    statement = delete(Thread).where(Thread.thread_id == thread_id).returning(Thread.thread_id)
+    with get_session_factory(db_path).begin() as session:
+        deleted_id = session.scalars(statement).one_or_none()
 
-    if deleted:
-        checkpointer = get_checkpointer(db_path)
-        checkpointer.delete_thread(thread_id)
-    return deleted
+    if deleted_id is None:
+        return False
+    get_checkpointer(db_path).delete_thread(deleted_id)
+    return True

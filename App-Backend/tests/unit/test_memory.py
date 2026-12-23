@@ -4,6 +4,7 @@ from typing import Any
 from langgraph.checkpoint.memory import MemorySaver
 
 from claim_assistant.agents.chat_agent import chat_graph
+from claim_assistant.models import ReviewRequest
 from claim_assistant.rag.citations import Citation
 from claim_assistant.repositories.audit_repository import append_audit_event, get_audit_timeline
 from claim_assistant.repositories.review_repository import create_review_request
@@ -52,9 +53,11 @@ def test_review_idempotency_and_audit(tmp_path: Path) -> None:
     db = tmp_path / "test_kh.db"
     rev1 = create_review_request("CLM-1001", "t-1", "ready_for_human_review", "ok", "key-1", db_path=db)
     rev2 = create_review_request("CLM-1001", "t-1", "ready_for_human_review", "ok", "key-1", db_path=db)
-    assert rev1["review_id"] == rev2["review_id"]
+    assert isinstance(rev1, ReviewRequest)
+    assert isinstance(rev2, ReviewRequest)
+    assert rev1.review_id == rev2.review_id
 
-    append_audit_event("CLM-1001", "review_requested", "system", {"review_id": rev1["review_id"]}, db_path=db)
+    append_audit_event("CLM-1001", "review_requested", "system", {"review_id": rev1.review_id}, db_path=db)
     timeline = get_audit_timeline("CLM-1001", db_path=db)
     assert len(timeline) == 1
-    assert timeline[0]["event_type"] == "review_requested"
+    assert timeline[0].event_type == "review_requested"

@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy import literal, select
 
 from claim_assistant.api.routes import (
     audit_router,
@@ -16,7 +17,7 @@ from claim_assistant.api.routes import (
     reviews_router,
     threads_router,
 )
-from claim_assistant.config.database import get_chroma_collection, get_sqlite_connection
+from claim_assistant.config.database import get_chroma_collection, get_engine
 from claim_assistant.config.logging_config import get_logger
 from claim_assistant.config.settings import GEMINI_API_KEY
 from claim_assistant.schemas.api import HealthResponse
@@ -127,12 +128,9 @@ def create_app() -> FastAPI:
         details: dict[str, str] = {}
 
         try:
-            conn = get_sqlite_connection()
-            try:
-                conn.execute("SELECT 1").fetchone()
+            with get_engine().connect() as connection:
+                connection.execute(select(literal(1))).scalar_one()
                 sqlite_ready = True
-            finally:
-                conn.close()
         except Exception as exc:
             details["sqlite"] = type(exc).__name__
 

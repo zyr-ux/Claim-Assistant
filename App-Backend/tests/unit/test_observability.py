@@ -72,5 +72,5 @@ def test_record_tool_audit_event(tmp_path: Path) -> None:
     )
     events = get_case_audit_events("CLM-1004", db_path=db)
     assert len(events) == 1
-    assert events[0]["event_type"] == "tool_call"
-    assert events[0]["details"]["tool_name"] == "get_claim_details"
+    assert events[0].event_type == "tool_call"
+    assert events[0].details["tool_name"] == "get_claim_details"

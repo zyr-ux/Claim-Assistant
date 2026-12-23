@@ -40,10 +40,12 @@ def test_threads_api_lifecycle(tmp_path: Path, monkeypatch: Any) -> None:
     )
     assert appended.status_code == 201
     assert appended.json()["content"] == "Hello"
+    assert isinstance(appended.json()["id"], int)
+    assert appended.json()["payload"] == {"citations": []}
 
     messages = client.get(f"/threads/{thread_id}/messages", headers=headers)
     assert messages.status_code == 200
-    assert len(messages.json()["messages"]) == 1
+    assert messages.json()["messages"] == [appended.json()]
 
     deleted = client.delete(f"/threads/{thread_id}", headers=headers)
     assert deleted.status_code == 200

@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class IngestRequest(BaseModel):
@@ -50,3 +50,39 @@ class AppendMessageRequest(BaseModel):
     sender: str = Field(min_length=1)
     content: str
     payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class ThreadResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    thread_id: str
+    mode: str
+    title: str
+    role: str
+    claim_id: str | None
+    created_at: str
+    updated_at: str
+
+
+class ThreadListResponse(BaseModel):
+    threads: list[ThreadResponse]
+
+
+class ThreadMessageResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    thread_id: str
+    sender: str
+    content: str
+    payload: dict[str, Any]
+    created_at: str
+
+
+class ThreadMessageListResponse(BaseModel):
+    messages: list[ThreadMessageResponse]
+
+
+class DeleteThreadResponse(BaseModel):
+    deleted: bool
+    thread_id: str

@@ -102,7 +102,7 @@ def test_review_service_lifecycle(tmp_path: Path, monkeypatch: Any, offline_llm:
         db_path=db,
     )
     assert submitted["ok"] is True
-    review_id = submitted["review"]["review_id"]
+    review_id = submitted["review"].review_id
 
     fetched = get_review_details(review_id, db_path=db)
     assert fetched["ok"] is True

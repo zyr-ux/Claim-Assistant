@@ -5,6 +5,7 @@ from claim_assistant.agents.assessment_agent.review_flow import (
     resume_human_review,
     submit_for_human_review,
 )
+from claim_assistant.models import AuditEvent, ReviewRequest
 from claim_assistant.repositories.audit_repository import get_audit_timeline
 from claim_assistant.repositories.review_repository import get_review_by_id, list_reviews
 from claim_assistant.tools.claims import get_claim_details
@@ -46,7 +47,7 @@ def submit_claim_for_review(
         assessment_id=assessment_id,
         graph=graph,
     )
-    if review.get("ok") is False:
+    if isinstance(review, dict):
         return review
     return {"ok": True, "review": review}
 
@@ -88,9 +89,9 @@ def get_review_details(review_id: str, db_path: Path | None = None) -> dict[str,
 def list_review_requests(
     status: str | None = None,
     db_path: Path | None = None,
-) -> list[dict[str, Any]]:
+) -> list[ReviewRequest]:
     return list_reviews(status=status, db_path=db_path)
 
 
-def get_case_audit_timeline(case_id: str, db_path: Path | None = None) -> list[dict[str, Any]]:
+def get_case_audit_timeline(case_id: str, db_path: Path | None = None) -> list[AuditEvent]:
     return get_audit_timeline(case_id=case_id, db_path=db_path)

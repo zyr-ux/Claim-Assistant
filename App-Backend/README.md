@@ -9,7 +9,7 @@ Claim Assistant's backend is a FastAPI-powered decision-support service for moto
 - **FastAPI Service Layer**: Exposes REST and NDJSON streaming endpoints for document ingestion, knowledge Q&A, claim assessments, human reviews, and case audit timelines, with request tracing and role-based header validation.
 - **Orchestration & Sub-Agents**: An orchestrator validates incoming prompts with input guardrails and routes requests (via explicit claim IDs or structured LLM routing) to either a **Chat sub-agent** (for greetings, general help, and policy/SOP Q&A) or an **Assessment sub-agent** (for end-to-end claim evaluation).
 - **Grounded Hybrid RAG & Tools**: Both sub-agents run in a bounded ReAct tool loop (`tool_search_knowledge` backed by ChromaDB + BM25 + RRF fusion with role-based access filtering, plus deterministic claim, policy coverage, and repair-estimate tools) and filter/renumber citations so only referenced sources are returned.
-- **Human-in-the-Loop & Persistence**: Claim assessments pause at a LangGraph `interrupt` checkpoint for human review, with review requests and append-only audit events persisted in SQLite (`storage/claim_assistant.db`).
+- **Human-in-the-Loop & Persistence**: Claim assessments pause at a LangGraph `interrupt` checkpoint for human review. Threads, messages, reviews, and audit events use the SQLAlchemy ORM with SQLite (`storage/claim_assistant.db`), which also stores LangGraph checkpoints.
 
 ## Prerequisites
 
@@ -17,6 +17,8 @@ Claim Assistant's backend is a FastAPI-powered decision-support service for moto
 - A root [`.env`](../.env.example) file containing `GEMINI_API_KEY`
 
 ## Quick Start (from repo root)
+
+The app creates its schema on first database access. If you used the previous schema, stop the app and remove the old SQLite database before starting it again.
 
 ```powershell
 # 1. Install dependencies

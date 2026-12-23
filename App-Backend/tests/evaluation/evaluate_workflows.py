@@ -151,7 +151,7 @@ def test_reliability_and_failure_5_cases(tmp_path: Path, monkeypatch: Any, offli
         db_path=db,
     )
     assert rev_one["ok"] is True
-    assert rev_one["review"]["review_id"] == rev_two["review"]["review_id"]
+    assert rev_one["review"].review_id == rev_two["review"].review_id
 
 
 def test_end_to_end_clm_1004_verification(tmp_path: Path, monkeypatch: Any, offline_llm: None) -> None:
@@ -187,5 +187,5 @@ def test_end_to_end_clm_1004_verification(tmp_path: Path, monkeypatch: Any, offl
 
     timeline = get_case_audit_timeline("CLM-1004", db_path=db)
     assert len(timeline) == 2
-    assert timeline[0]["event_type"] == "preliminary_assessment"
-    assert timeline[1]["event_type"] == "review_requested"
+    assert timeline[0].event_type == "preliminary_assessment"
+    assert timeline[1].event_type == "review_requested"

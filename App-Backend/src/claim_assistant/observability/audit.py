@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Any
 
 from claim_assistant.config.logging_config import get_logger
+from claim_assistant.models import AuditEvent
 from claim_assistant.repositories.audit_repository import append_audit_event, get_audit_timeline
 
 logger = get_logger(__name__)
@@ -40,5 +41,5 @@ def record_tool_audit_event(
     )
 
 
-def get_case_audit_events(case_id: str, db_path: Path | None = None) -> list[dict[str, Any]]:
+def get_case_audit_events(case_id: str, db_path: Path | None = None) -> list[AuditEvent]:
     return get_audit_timeline(case_id=case_id, db_path=db_path)

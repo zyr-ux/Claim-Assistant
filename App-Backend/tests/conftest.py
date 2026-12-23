@@ -136,12 +136,15 @@ def offline_llm(monkeypatch: Any) -> None:
 
 
 @pytest.fixture(autouse=True)
-def isolate_checkpoints(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
-    savers: dict[str, database.SqliteSaver] = {}
-    monkeypatch.setattr(database, "_CHECKPOINTERS", savers)
+def isolate_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
+    monkeypatch.setattr(database, "_CHECKPOINTERS", {})
+    monkeypatch.setattr(database, "_ENGINES", {})
+    monkeypatch.setattr(database, "_SESSION_FACTORIES", {})
     monkeypatch.setattr(database, "SQLITE_DB_PATH", tmp_path / "claim_assistant.db")
     try:
         yield
     finally:
-        for saver in savers.values():
+        for saver in database._CHECKPOINTERS.values():
             saver.conn.close()
+        for engine in database._ENGINES.values():
+            engine.dispose()

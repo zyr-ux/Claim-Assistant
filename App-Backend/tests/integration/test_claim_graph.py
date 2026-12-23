@@ -7,6 +7,7 @@ from claim_assistant.agents.assessment_agent.review_flow import (
     run_preliminary_assessment,
     submit_for_human_review,
 )
+from claim_assistant.models import ReviewRequest
 
 
 def _stub_empty_retrieve(**kwargs: Any) -> list[dict[str, Any]]:
@@ -54,8 +55,9 @@ def test_claim_graph_hitl_interrupt_and_resume(tmp_path: Path, monkeypatch: Any,
         db_path=db,
         graph=graph,
     )
+    assert isinstance(review, ReviewRequest)
     resumed = resume_human_review(
-        review_id=review["review_id"],
+        review_id=review.review_id,
         thread_id=thread_id,
         decision="approve",
         reviewer_id="rev-01",
@@ -87,8 +89,9 @@ def test_claim_graph_default_checkpointer_and_no_overwrite(tmp_path: Path, monke
         idempotency_key="idem-default-cp-1001",
         db_path=db,
     )
+    assert isinstance(review, ReviewRequest)
     resumed = resume_human_review(
-        review_id=review["review_id"],
+        review_id=review.review_id,
         thread_id=thread_id,
         decision="approve",
         reviewer_id="rev-01",
@@ -98,7 +101,7 @@ def test_claim_graph_default_checkpointer_and_no_overwrite(tmp_path: Path, monke
     assert resumed["workflow_state"]["human_decision"]["decision"] == "approve"
 
     duplicate = resume_human_review(
-        review_id=review["review_id"],
+        review_id=review.review_id,
         thread_id=thread_id,
         decision="reject",
         reviewer_id="rev-02",

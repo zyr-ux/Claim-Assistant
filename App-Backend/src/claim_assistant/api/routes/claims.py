@@ -7,6 +7,7 @@ from fastapi.responses import StreamingResponse
 
 from claim_assistant.api.dependencies import get_user_role, raise_for_service_error
 from claim_assistant.schemas.api import PreliminaryAssessmentRequest, SubmitReviewBody
+from claim_assistant.schemas.review import ReviewResponse
 from claim_assistant.services.claim_service import (
     assess_claim,
     fetch_claim_details,
@@ -78,7 +79,7 @@ def preliminary_assessment_endpoint(
     return result
 
 
-@router.post("/{claim_id}/submit-for-review")
+@router.post("/{claim_id}/submit-for-review", response_model=ReviewResponse)
 def submit_for_review_endpoint(
     claim_id: str,
     body: SubmitReviewBody,

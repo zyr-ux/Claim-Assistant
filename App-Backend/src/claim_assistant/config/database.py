@@ -1,54 +1,73 @@
 import os
-import sqlite3
 import threading
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from sqlite3 import Connection as SQLiteConnection
+from typing import Any, cast
 
 import chromadb
 from langgraph.checkpoint.sqlite import SqliteSaver
+from sqlalchemy import URL, Engine, create_engine, event
+from sqlalchemy.orm import Session, sessionmaker
 
 from claim_assistant.config.settings import CHROMA_COLLECTION_NAME, CHROMA_DIR, SQLITE_DB_PATH
+from claim_assistant.models import Base
 
 _CHROMA_CLIENTS: dict[str, Any] = {}
-_CHECKPOINTERS: dict[str, SqliteSaver] = {}
-_CHECKPOINTER_LOCK = threading.Lock()
-_SQLITE_SETUP_LOCK = threading.Lock()
+_ENGINES: dict[Path, Engine] = {}
+_SESSION_FACTORIES: dict[Path, sessionmaker[Session]] = {}
+_CHECKPOINTERS: dict[Path, SqliteSaver] = {}
+_DATABASE_LOCK = threading.RLock()
 _WRITE_THREAD_LOCK = threading.Lock()
 
 
-def get_sqlite_connection(db_path: Path | None = None) -> sqlite3.Connection:
-    target = db_path
-    if target is None:
-        target = SQLITE_DB_PATH
+def _create_sqlite_engine(target: Path) -> Engine:
     target.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(target), check_same_thread=False)
+    engine = create_engine(URL.create("sqlite+pysqlite", database=str(target)), connect_args={"timeout": 5})
+
+    @event.listens_for(engine, "connect")
+    def enable_foreign_keys(connection: SQLiteConnection, _: object) -> None:
+        connection.execute("PRAGMA foreign_keys=ON").close()
+
     try:
-        conn.execute("PRAGMA busy_timeout=5000")
-        with _SQLITE_SETUP_LOCK:
-            if conn.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
-                conn.execute("PRAGMA journal_mode=WAL")
+        with engine.begin() as connection:
+            if connection.exec_driver_sql("PRAGMA journal_mode").scalar() != "wal":
+                connection.exec_driver_sql("PRAGMA journal_mode=WAL").close()
+            # Serialize the schema check and creation across processes.
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+            Base.metadata.create_all(connection)
     except Exception:
-        conn.close()
+        engine.dispose()
         raise
-    conn.row_factory = sqlite3.Row
-    return conn
+    return engine
+
+
+def get_engine(db_path: Path | None = None) -> Engine:
+    target = (db_path or SQLITE_DB_PATH).resolve()
+    with _DATABASE_LOCK:
+        if target not in _ENGINES:
+            _ENGINES[target] = _create_sqlite_engine(target)
+        return _ENGINES[target]
+
+
+def get_session_factory(db_path: Path | None = None) -> sessionmaker[Session]:
+    target = (db_path or SQLITE_DB_PATH).resolve()
+    with _DATABASE_LOCK:
+        if target not in _SESSION_FACTORIES:
+            _SESSION_FACTORIES[target] = sessionmaker(get_engine(target), expire_on_commit=False)
+        return _SESSION_FACTORIES[target]
 
 
 def get_checkpointer(db_path: Path | None = None) -> SqliteSaver:
-    target = db_path
-    if target is None:
-        target = SQLITE_DB_PATH
-    target.parent.mkdir(parents=True, exist_ok=True)
-    cache_key = str(target.resolve())
-    with _CHECKPOINTER_LOCK:
-        if cache_key not in _CHECKPOINTERS:
-            conn = get_sqlite_connection(target)
-            saver = SqliteSaver(conn)
-            saver.setup()
-            _CHECKPOINTERS[cache_key] = saver
-        return _CHECKPOINTERS[cache_key]
+    target = (db_path or SQLITE_DB_PATH).resolve()
+    with _DATABASE_LOCK:
+        if target not in _CHECKPOINTERS:
+            connection = get_engine(target).raw_connection()
+            # Keep LangGraph's long-lived connection out of the ORM pool.
+            connection.detach()
+            _CHECKPOINTERS[target] = SqliteSaver(cast(SQLiteConnection, connection))
+        return _CHECKPOINTERS[target]
 
 
 def get_chroma_client(persist_dir: Path | None = None) -> Any:

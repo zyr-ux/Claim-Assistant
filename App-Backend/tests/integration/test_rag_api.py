@@ -1,10 +1,9 @@
 import json
-import sqlite3
-from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import Engine
 
 from claim_assistant.api.main import create_app
 
@@ -56,14 +55,7 @@ def test_stream_ends_with_safe_failure_on_provider_timeout(
     assert "private upstream error" not in response.text
 
 
-def test_health_and_correlation_id(monkeypatch: Any, tmp_path: Path) -> None:
-    db_file = tmp_path / "health.db"
-
-    def _stub_sqlite() -> sqlite3.Connection:
-        conn = sqlite3.connect(str(db_file))
-        conn.row_factory = sqlite3.Row
-        return conn
-
+def test_health_and_correlation_id(monkeypatch: Any) -> None:
     class _StubCollection:
         def count(self) -> int:
             return 0
@@ -71,7 +63,6 @@ def test_health_and_correlation_id(monkeypatch: Any, tmp_path: Path) -> None:
     def _stub_chroma() -> _StubCollection:
         return _StubCollection()
 
-    monkeypatch.setattr("claim_assistant.api.main.get_sqlite_connection", _stub_sqlite)
     monkeypatch.setattr("claim_assistant.api.main.get_chroma_collection", _stub_chroma)
 
     client = _make_client()
@@ -85,13 +76,13 @@ def test_health_and_correlation_id(monkeypatch: Any, tmp_path: Path) -> None:
 
 
 def test_health_degraded_and_unhandled_error_envelope(monkeypatch: Any) -> None:
-    def _broken_sqlite() -> sqlite3.Connection:
+    def _broken_sqlite() -> Engine:
         raise RuntimeError("db down")
 
     def _broken_chroma() -> Any:
         raise RuntimeError("chroma down")
 
-    monkeypatch.setattr("claim_assistant.api.main.get_sqlite_connection", _broken_sqlite)
+    monkeypatch.setattr("claim_assistant.api.main.get_engine", _broken_sqlite)
     monkeypatch.setattr("claim_assistant.api.main.get_chroma_collection", _broken_chroma)
 
     client = _make_client()
@@ -228,23 +219,13 @@ def test_knowledge_query_route_and_role_guard(monkeypatch: Any) -> None:
     assert bad_top_k.json()["error_code"] == "VALIDATION_ERROR"
 
 
-def test_claim_details_and_preliminary_assessment_routes(monkeypatch: Any, tmp_path: Path, offline_llm: None) -> None:
+def test_claim_details_and_preliminary_assessment_routes(monkeypatch: Any, offline_llm: None) -> None:
     del offline_llm
-    db_file = tmp_path / "api_claims.db"
-
-    def _temp_sqlite(db_path: Path | None = None) -> sqlite3.Connection:
-        target = db_path
-        if target is None:
-            target = db_file
-        conn = sqlite3.connect(str(target))
-        conn.row_factory = sqlite3.Row
-        return conn
 
     def _empty_retrieve(**kwargs: Any) -> list[dict[str, Any]]:
         del kwargs
         return []
 
-    monkeypatch.setattr("claim_assistant.repositories.audit_repository.get_sqlite_connection", _temp_sqlite)
     monkeypatch.setattr("claim_assistant.agents.assessment_agent.nodes.hybrid_retrieve", _empty_retrieve)
 
     client = _make_client()
@@ -374,6 +355,8 @@ def test_review_lifecycle_and_audit_routes(monkeypatch: Any, offline_llm: None) 
     get_rev = client.get(f"/reviews/{review_id}")
     assert get_rev.status_code == 200
     assert get_rev.json()["review"]["status"] == "pending"
+    assert get_rev.json()["review"]["decision"] is None
+    assert get_rev.json()["review"] == pending_queue.json()["reviews"][0]
 
     officer_denied = client.post(
         f"/reviews/{review_id}/decision",
@@ -437,3 +420,4 @@ def test_review_lifecycle_and_audit_routes(monkeypatch: Any, offline_llm: None) 
     for item in events:
         event_types.append(item["event_type"])
     assert event_types == ["preliminary_assessment", "review_requested", "review_decision"]
+    assert events[-1]["details"] == {"review_id": review_id, "decision": "approve", "reason": "Confirmed"}

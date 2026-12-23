@@ -7,6 +7,7 @@ from langgraph.types import Command, Interrupt, StateSnapshot
 from claim_assistant.agents.assessment_agent.assessment_graph import build_claim_graph
 from claim_assistant.agents.assessment_agent.state import build_initial_claim_state
 from claim_assistant.config.logging_config import get_logger
+from claim_assistant.models import ReviewRequest
 from claim_assistant.repositories.audit_repository import append_audit_event, find_assessment_run
 from claim_assistant.repositories.review_repository import (
     check_review_retry,
@@ -73,7 +74,7 @@ def submit_for_human_review(
     *,
     assessment_id: str | None = None,
     graph: Any = None,
-) -> dict[str, Any]:
+) -> ReviewRequest | dict[str, str | bool]:
     existing = get_review_by_key(idempotency_key, db_path)
     if existing is not None:
         return check_review_retry(existing, claim_id, thread_id, ai_recommendation, summary, assessment_id)
@@ -133,17 +134,17 @@ def resume_human_review(
     existing = get_review_by_id(review_id=review_id, db_path=db_path)
     if existing is None:
         return {"ok": False, "error_code": "REVIEW_NOT_FOUND"}
-    if str(existing["status"]) != "pending":
+    if existing.status != "pending":
         return {
             "ok": False,
             "error_code": "REVIEW_ALREADY_COMPLETED",
             "message": "Review decision has already been recorded",
         }
 
-    run_id = existing["assessment_id"]
-    checkpoint_id = existing["checkpoint_id"]
-    interrupt_id = existing["interrupt_id"]
-    if not (run_id and checkpoint_id and interrupt_id) or (thread_id and thread_id != existing["thread_id"]):
+    run_id = existing.assessment_id
+    checkpoint_id = existing.checkpoint_id
+    interrupt_id = existing.interrupt_id
+    if not (run_id and checkpoint_id and interrupt_id) or (thread_id and thread_id != existing.thread_id):
         return {
             "ok": False,
             "error_code": "ASSESSMENT_NOT_REVIEWABLE",
@@ -156,9 +157,9 @@ def resume_human_review(
         compiled = build_claim_graph(db_path=db_path)
     resume_config = {"configurable": {"thread_id": run_id, "checkpoint_id": checkpoint_id}}
     stored_decision = {"decision": decision, "reviewer_id": reviewer_id, "reason": reason}
-    if existing["decision"] is None:
+    if existing.decision is None:
         snapshot = compiled.get_state(resume_config)
-        pending = _review_interrupt(snapshot, existing["claim_id"])
+        pending = _review_interrupt(snapshot, existing.claim_id)
         if pending is None or pending.id != interrupt_id:
             return {
                 "ok": False,
@@ -168,12 +169,11 @@ def resume_human_review(
         existing = record_review_decision(review_id, decision, reviewer_id, reason, db_path)
         if existing is None:
             existing = get_review_by_id(review_id, db_path)
-    has_decision_mismatch = False
-    for key, value in stored_decision.items():
-        if existing is None or existing[key] != value:
-            has_decision_mismatch = True
-            break
-    if existing is None or has_decision_mismatch:
+    if existing is None or (existing.decision, existing.reviewer_id, existing.reason) != (
+        decision,
+        reviewer_id,
+        reason,
+    ):
         return {
             "ok": False,
             "error_code": "REVIEW_ALREADY_COMPLETED",

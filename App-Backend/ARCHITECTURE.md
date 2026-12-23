@@ -54,10 +54,8 @@ flowchart TD
 - **Model & Config Defaults ([`settings.py`](./src/claim_assistant/config/settings.py))**: Loads root `.env` (`GEMINI_API_KEY`, `GEMINI_CHAT_MODEL` defaulting to `gemini-3.5-flash-lite`, `GEMINI_EMBEDDING_MODEL` defaulting to `models/gemini-embedding-001`).
 - **ChromaDB (`App-Backend/data/chroma/`, collection `claim_assistant_knowledge_base`)**: Stores chunk embeddings, chunk text, and required metadata (`document_id`, `source_type`, `title`, `effective_date`, `version`, `department`, `access_level`, `page`/`section`). Populated via [`scripts/ingest_all.py`](./scripts/ingest_all.py) (supports `--if-empty`) or `POST /documents/ingest`, using `chroma_write_lock` and `reset_chroma_client` in [`database.py`](./src/claim_assistant/config/database.py) to prevent concurrent write corruption.
 - **SQLite (`App-Backend/storage/claim_assistant.db`, gitignored, WAL mode)**:
-  - LangGraph checkpoint tables managed lazily via `SqliteSaver` (`get_checkpointer()` in [`database.py`](./src/claim_assistant/config/database.py)).
-  - `review_requests` (managed by [`review_repository.py`](./src/claim_assistant/repositories/review_repository.py), auto-created on first access).
-  - `audit_events` (managed by [`audit_repository.py`](./src/claim_assistant/repositories/audit_repository.py), auto-created on first access).
-  - `threads` and `thread_messages` (managed by [`thread_repository.py`](./src/claim_assistant/repositories/thread_repository.py), auto-created on first access; deleting a thread removes its conversation checkpoint. Assessment runs have separate checkpoints so reviews retain their source).
+  - [`models/`](./src/claim_assistant/models/) defines SQLAlchemy ORM models for `review_requests`, `audit_events`, `threads`, and `thread_messages`. [`database.py`](./src/claim_assistant/config/database.py) creates the application tables on first access and provides the engine and session factory.
+  - LangGraph's `SqliteSaver` uses a dedicated driver connection from the engine and manages its own checkpoint tables. Deleting a thread removes its messages and conversation checkpoint. Assessment runs have separate checkpoints so reviews retain their source.
 - **Seed Data ([`claims_repository.py`](./src/claim_assistant/repositories/claims_repository.py), [`policies_repository.py`](./src/claim_assistant/repositories/policies_repository.py))**: Reads synthetic claims and policies directly from [`data/seed_data/`](./data/seed_data/).
 - **Container Startup ([`compose.yaml`](../compose.yaml))**: Loads root `.env`, mounts `App-Backend/storage` and `App-Backend/data/chroma`, runs `ingest_all.py --if-empty` on boot, and starts `uvicorn` on port `8123` with a `/health` check.
 
@@ -125,7 +123,7 @@ flowchart TD
 
 ### Observability & Reliability
 
-Each assessment has its own graph run. The review stores the run, checkpoint, and interrupt IDs, and records the decision and audit event in one SQLite transaction before resuming the graph. If finalization fails, retrying the same decision can finish the review. Older pending reviews without a checkpoint link require a new assessment and submission.
+Each assessment has its own graph run. The review stores the run, checkpoint, and interrupt IDs, and records the decision and audit event in one SQLite transaction before resuming the graph. If finalization fails, retrying the same decision can finish the review.
 
 The backend tracks requests end-to-end by propagating an `X-Correlation-Id` header and logging latency/status in [`api/main.py`](./src/claim_assistant/api/main.py). Gemini chat and embedding requests use a 15-second timeout per attempt and up to two SDK retries. Knowledge and assessment streams return a terminal `failed` event with a stable public error when a provider call fails.
 
