@@ -7,6 +7,7 @@ from claim_assistant_web.api_client import (
     check_health,
     get_case_audit,
     get_claim,
+    get_evaluation_scorecard,
     list_claims,
     list_reviews,
 )
@@ -100,6 +101,25 @@ def get_claim_options(role: str) -> list[str]:
 @st.cache_resource
 def get_chat_executor() -> ThreadPoolExecutor:
     return ThreadPoolExecutor(max_workers=4)
+
+
+@st.cache_data(ttl="5m", max_entries=20, show_spinner=False)
+def _cached_get_evaluation_scorecard_ok(role: str) -> dict[str, Any]:
+    res = get_evaluation_scorecard(role=role)
+    if not res.get("ok"):
+        raise _UncachedApiError(res)
+    return res
+
+
+def cached_get_evaluation_scorecard(role: str) -> dict[str, Any]:
+    try:
+        return _cached_get_evaluation_scorecard_ok(role=role)
+    except _UncachedApiError as exc:
+        return exc.response
+
+
+def invalidate_evaluation_cache() -> None:
+    _cached_get_evaluation_scorecard_ok.clear()
 
 
 def invalidate_review_caches() -> None:

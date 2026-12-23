@@ -6,6 +6,7 @@ from claim_assistant_web.api_client import get_thread
 from claim_assistant_web.components.sidebar import render_sidebar
 from claim_assistant_web.views.assessment_view import render_assessment_view
 from claim_assistant_web.views.chat_view import render_chat_view
+from claim_assistant_web.views.evaluation_view import render_evaluation_view
 from claim_assistant_web.views.review_audit_view import render_review_audit_view
 
 LOGO_PATH = Path(__file__).resolve().parents[2] / "assets" / "logo.svg"
@@ -31,6 +32,9 @@ def main() -> None:
     active_view = st.session_state.get("active_view", "chat")
     if active_view == "review_audit":
         render_review_audit_view(role=role)
+        return
+    if active_view == "evaluation":
+        render_evaluation_view(role=role)
         return
 
     active_thread_id = str(st.session_state.get("active_thread_id", ""))

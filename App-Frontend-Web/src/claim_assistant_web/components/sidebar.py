@@ -2,10 +2,9 @@ from typing import Literal
 
 import streamlit as st
 
-from claim_assistant_web.api_client import delete_thread, ingest_documents, list_threads
+from claim_assistant_web.api_client import delete_thread, list_threads
 from claim_assistant_web.cache import cached_check_health
 from claim_assistant_web.config import ROLE_LABELS
-from claim_assistant_web.helpers import render_api_error
 
 
 def render_thread_list_styles() -> None:
@@ -119,7 +118,7 @@ def render_thread_rows(
         mode = str(item["mode"])
         title = str(item["title"])
 
-        is_active = tid == active_thread_id and active_view != "review_audit"
+        is_active = tid == active_thread_id and active_view not in ("review_audit", "evaluation")
         row_key = f"thread_row_{tid}"
         if is_active:
             row_key = f"thread_row_active_{tid}"
@@ -184,19 +183,6 @@ def render_threads_list(role: str) -> None:
             render_thread_rows(assessment_threads, active_thread_id, active_view, role)
 
 
-@st.fragment
-def render_ingest_expander(role: str) -> None:
-    with st.expander("Corpus Ingestion", expanded=False):
-        doc_id = st.text_input("Optional Document ID", placeholder="e.g. POL-001", key="ingest_doc_id")
-        if st.button("Run Ingest / Re-index", width="stretch"):
-            with st.spinner("Indexing corpus..."):
-                res = ingest_documents(role=role, document_id=doc_id)
-            if res.get("ok"):
-                st.success(f"Indexed {res.get('indexed_chunks', 0)} chunks.")
-            else:
-                render_api_error(res, "Ingest failed")
-
-
 def nav_button_type(active_view: str, target_view: str) -> Literal["primary", "secondary"]:
     if active_view == target_view:
         return "primary"
@@ -239,7 +225,15 @@ def render_sidebar() -> str:
         render_threads_list(role=role)
 
         st.html('<hr style="border: none; border-top: 1px solid rgba(128, 128, 128, 0.25); margin: 0.35rem 0;" />')
-        render_ingest_expander(role=role)
+        st.button(
+            "Evaluation",
+            icon=":material/analytics:",
+            width="stretch",
+            type=nav_button_type(active_view, "evaluation"),
+            key="nav_evaluation",
+            on_click=set_active_view,
+            args=("evaluation",),
+        )
 
         role_keys = list(ROLE_LABELS.keys())
         if role not in role_keys:

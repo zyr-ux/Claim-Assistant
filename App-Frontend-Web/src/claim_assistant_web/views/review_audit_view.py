@@ -25,7 +25,6 @@ STATUS_FILTER_OPTIONS = ["pending", "completed", "all"]
 REVIEW_TAB_LABELS = {
     "queue": ":material/fact_check: Human Reviewer Queue",
     "audit": ":material/history: Case Audit Timeline",
-    "eval": ":material/analytics: Evaluation Scorecard",
 }
 
 
@@ -141,29 +140,30 @@ def _render_reviewer_queue(role: str) -> None:
         summary = str(review.get("summary", "")).strip()
         created_text = format_timestamp(review.get("created_at"))
 
-        status_color, status_icon = status_badge_style(status)
         ai_color, _ = status_badge_style(ai_rec)
-        if ai_color == status_color:
-            ai_color = "violet"
 
-        expander_title = f"{review_id} — {claim_id}"
+        expander_title = (
+            f"**{review_id}** — {claim_id} &nbsp; "
+            f":{ai_color}-badge[:material/psychology: AI: {format_label(ai_rec)}]"
+        )
+        if status != "pending":
+            decision = str(review.get("decision") or "")
+            human_color, human_icon = status_badge_style(decision)
+            expander_title = (
+                f"{expander_title} &nbsp; "
+                f":{human_color}-badge[{human_icon} Human: {format_label(decision)}]"
+            )
         with st.container(key=f"review_card_{review_id}"):
             with st.expander(expander_title, expanded=(status == "pending")):
-                col_badges, col_time = st.columns([3, 2], vertical_alignment="center")
-                with col_badges:
-                    with st.container(
-                        horizontal=True,
-                        vertical_alignment="center",
-                        key=f"review_badges_{review_id}",
-                    ):
-                        st.badge(f"Status: {format_label(status)}", icon=status_icon, color=status_color)
-                        st.badge(f"AI: {format_label(ai_rec)}", icon=":material/psychology:", color=ai_color)
-                with col_time:
-                    st.caption(f"Created: {created_text}", text_alignment="right")
-
                 if summary:
-                    st.markdown("**Summary**")
+                    col_summary, col_time = st.columns([3, 2], vertical_alignment="center")
+                    with col_summary:
+                        st.markdown("**Summary**")
+                    with col_time:
+                        st.caption(f"Created: {created_text}", text_alignment="right")
                     st.write(summary)
+                else:
+                    st.caption(f"Created: {created_text}", text_alignment="right")
 
                 if status != "pending":
                     decision_text = format_label(review.get("decision"))
@@ -263,14 +263,6 @@ def _render_audit_timeline(role: str) -> None:
                 st.json(details)
 
 
-def _render_eval_scorecard() -> None:
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("RAG golden questions", "20", "18 answerable + 2 unanswerable", border=True, height="stretch")
-    c2.metric("Retrieval gates", "Pass", "Recall@5 >= 0.70, MRR >= 0.50", border=True, height="stretch")
-    c3.metric("Workflow scenarios", "8", "CLM-1004 E2E verified", border=True, height="stretch")
-    c4.metric("Reliability cases", "5", "Validation & idempotency", border=True, height="stretch")
-
-
 def render_review_audit_view(role: str) -> None:
     if role != "claims_reviewer":
         render_role_restriction_warning(
@@ -306,7 +298,5 @@ def render_review_audit_view(role: str) -> None:
 
     if active_tab == "queue":
         _render_reviewer_queue(role=role)
-    elif active_tab == "audit":
-        _render_audit_timeline(role=role)
     else:
-        _render_eval_scorecard()
+        _render_audit_timeline(role=role)

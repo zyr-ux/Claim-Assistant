@@ -335,6 +335,16 @@ def test_reviewer_queue_restricted_to_claims_reviewer(monkeypatch: Any) -> None:
         patch("claim_assistant_web.cache.list_reviews", return_value=sample_reviews),
         patch("claim_assistant_web.cache.list_claims", return_value={"ok": True, "claims": [{"claim_id": "CLM-1002"}]}),
         patch("claim_assistant_web.cache.get_case_audit", return_value={"ok": True, "events": []}),
+        patch(
+            "claim_assistant_web.cache.get_evaluation_scorecard",
+            return_value={
+                "ok": True,
+                "golden_questions": {"total": 20, "answerable": 18, "unanswerable": 2},
+                "metrics": {"precision_at_k": 0.85, "recall_at_k": 0.90, "accuracy": 1.0},
+                "workflow_scenarios": 8,
+                "reliability_cases": 5,
+            },
+        ),
     ):
         at = AppTest.from_file(APP_PATH, default_timeout=10).run()
         at.sidebar.button[2].click().run()
@@ -349,7 +359,7 @@ def test_reviewer_queue_restricted_to_claims_reviewer(monkeypatch: Any) -> None:
         at.sidebar.segmented_control(key="role_switcher").set_value("claims_reviewer").run()
         assert not at.exception
         assert at.session_state["active_role"] == "claims_reviewer"
-        assert len(at.main.segmented_control(key="review_audit_tab_switcher").options) == 3
+        assert len(at.main.segmented_control(key="review_audit_tab_switcher").options) == 2
         assert len(at.text_area) == 1
         for cap in at.caption:
             assert "Thread:" not in cap.value
@@ -363,10 +373,10 @@ def test_reviewer_queue_restricted_to_claims_reviewer(monkeypatch: Any) -> None:
         assert at.session_state["review_audit_tab"] == "audit"
         assert len(at.selectbox) == 1
 
-        at.main.segmented_control(key="review_audit_tab_switcher").set_value("eval").run()
+        at.sidebar.button(key="nav_evaluation").click().run()
         assert not at.exception
-        assert at.session_state["review_audit_tab"] == "eval"
-        assert len(at.metric) == 4
+        assert at.session_state["active_view"] == "evaluation"
+        assert len(at.metric) == 6
 
 
 def test_assessment_view_restricted_to_claims_officer(monkeypatch: Any) -> None:

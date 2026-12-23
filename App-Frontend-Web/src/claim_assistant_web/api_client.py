@@ -316,6 +316,36 @@ def get_case_audit(
     )
 
 
+def get_evaluation_scorecard(
+    role: str,
+    base_url: str = API_BASE_URL,
+    timeout: float = 15.0,
+) -> dict[str, Any]:
+    return _request(
+        "GET",
+        "/evaluation/scorecard",
+        base_url=base_url,
+        timeout=timeout,
+        headers=_build_headers(role),
+    )
+
+
+def run_evaluation(
+    role: str,
+    top_k: int = 5,
+    base_url: str = API_BASE_URL,
+    timeout: float = 300.0,
+) -> dict[str, Any]:
+    return _request(
+        "POST",
+        "/evaluation/run",
+        base_url=base_url,
+        timeout=timeout,
+        headers=_build_headers(role),
+        params={"top_k": str(top_k)},
+    )
+
+
 def list_threads(
     role: str = "claims_officer",
     limit: int = 30,
