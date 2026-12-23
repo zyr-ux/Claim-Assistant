@@ -350,7 +350,15 @@ def test_reviewer_queue_restricted_to_claims_reviewer(monkeypatch: Any) -> None:
             return_value={
                 "ok": True,
                 "golden_questions": {"total": 20, "answerable": 18, "unanswerable": 2},
-                "metrics": {"precision_at_k": 0.85, "recall_at_k": 0.90, "accuracy": 1.0},
+                "top_k": 3,
+                "metrics": {
+                    "precision_at_k": 0.85,
+                    "recall_at_k": 0.90,
+                    "ndcg_at_k": 0.75,
+                    "mrr_at_k": 0.95,
+                    "faithfulness": 0.80,
+                    "answer_correctness": 0.70,
+                },
                 "workflow_scenarios": 8,
                 "reliability_cases": 5,
             },
@@ -386,7 +394,14 @@ def test_reviewer_queue_restricted_to_claims_reviewer(monkeypatch: Any) -> None:
         at.sidebar.button(key="nav_evaluation").click().run()
         assert not at.exception
         assert at.session_state["active_view"] == "evaluation"
-        assert len(at.metric) == 6
+        assert {metric.label: metric.value for metric in at.metric[:6]} == {
+            "Precision@3": "0.85",
+            "Recall@3": "0.90",
+            "nDCG@3": "0.75",
+            "MRR@3": "0.95",
+            "Faithfulness": "0.80",
+            "Answer correctness": "0.70",
+        }
 
 
 def test_assessment_view_restricted_to_claims_officer(monkeypatch: Any) -> None:

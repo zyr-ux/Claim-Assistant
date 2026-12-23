@@ -72,38 +72,33 @@ def render_evaluation_view(role: str) -> None:
         else:
             render_api_error(run_res, "Evaluation failed")
 
-    metrics = response.get("metrics", {})
-    if not metrics:
-        retrieval_metrics = response.get("retrieval_metrics", {})
-        answer_metrics = response.get("answer_metrics", {})
-        metrics = {
-            "precision_at_k": retrieval_metrics.get("precision_at_k"),
-            "recall_at_k": retrieval_metrics.get("recall_at_k"),
-            "accuracy": answer_metrics.get("abstention_accuracy"),
-        }
+    metrics = response.get("metrics") or {
+        **response.get("retrieval_metrics", {}),
+        **response.get("ragas_metrics", {}),
+    }
+    counts = response.get("metric_question_counts", {})
+    top_k = response.get("top_k", 5)
+    st.markdown("**Document retrieval**")
+    if "metric_question_counts" in response:
+        st.caption(f"Unique documents from the top {top_k} retrieved chunks, ranked by first appearance.")
+    retrieval_cards = (
+        ("precision_at_k", f"Precision@{top_k}", "Relevant documents as a fraction of the cutoff."),
+        ("recall_at_k", f"Recall@{top_k}", "Fraction of expected documents found."),
+        ("ndcg_at_k", f"nDCG@{top_k}", "Rewards ranking relevant documents higher."),
+        ("mrr_at_k", f"MRR@{top_k}", "Rewards finding the first relevant document sooner."),
+    )
+    for column, (key, label, help_text) in zip(st.columns(4), retrieval_cards, strict=True):
+        column.metric(label, _format_score(metrics.get(key)), help=help_text, border=True, height="stretch")
 
-    m1, m2, m3 = st.columns(3)
-    m1.metric(
-        "Precision",
-        _format_score(metrics.get("precision_at_k")),
-        "Relevant docs in top 5",
-        border=True,
-        height="stretch",
+    st.markdown("**Answer quality**")
+    answer_cards = (
+        ("faithfulness", "Faithfulness", "Whether the answer is supported by the retrieved context."),
+        ("answer_correctness", "Answer correctness", "Whether the answer agrees with the golden reference."),
     )
-    m2.metric(
-        "Recall",
-        _format_score(metrics.get("recall_at_k")),
-        "Gate >= 0.70",
-        border=True,
-        height="stretch",
-    )
-    m3.metric(
-        "Accuracy",
-        _format_score(metrics.get("accuracy")),
-        f"Abstention on {unanswerable_q} unanswerable Qs",
-        border=True,
-        height="stretch",
-    )
+    for column, (key, label, help_text) in zip(st.columns(2), answer_cards, strict=True):
+        column.metric(label, _format_score(metrics.get(key)), help=help_text, border=True, height="stretch")
+        if key in counts:
+            column.caption(f"Scored on {counts[key]} of {answerable_q} answerable questions.")
 
     workflow_count = response.get("workflow_scenarios", 8)
     reliability_count = response.get("reliability_cases", 5)
@@ -123,4 +118,6 @@ def render_evaluation_view(role: str) -> None:
     per_question = response.get("per_question", [])
     if per_question:
         with st.expander("Per-question evaluation details", expanded=False):
-            st.dataframe(per_question, width="stretch", hide_index=True)
+            st.dataframe(
+                per_question, width="stretch", hide_index=True, alt="Retrieval and answer scores for each question."
+            )

@@ -338,7 +338,7 @@ def run_evaluation(
     role: str,
     top_k: int = 5,
     base_url: str = API_BASE_URL,
-    timeout: float = 300.0,
+    timeout: float = 1200.0,
 ) -> dict[str, Any]:
     return _request(
         "POST",
