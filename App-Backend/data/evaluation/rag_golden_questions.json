@@ -1,6 +1,7 @@
 [
   {
     "id": "Q01",
+    "reference_answer": "Collect the claim notification, policy number, incident date, and vehicle details.",
     "question": "What documents are required when registering a new motor claim?",
     "expected_sources": [
       "SOP-001"
@@ -14,6 +15,7 @@
   },
   {
     "id": "Q02",
+    "reference_answer": "Collect photographs of all four sides of the vehicle and close-ups of the damage. Link the photos to the claim ID.",
     "question": "What photographs should be collected for accident damage?",
     "expected_sources": [
       "SOP-002"
@@ -26,6 +28,7 @@
   },
   {
     "id": "Q03",
+    "reference_answer": "Look up the policy, verify that the incident date falls within the policy period, and check the photos and damage description.",
     "question": "What must be checked before a surveyor is assigned?",
     "expected_sources": [
       "SOP-003"
@@ -38,6 +41,7 @@
   },
   {
     "id": "Q04",
+    "reference_answer": "No. Third-party-only coverage does not cover damage to the policyholder's own vehicle.",
     "question": "Does third-party-only cover damage to the policyholder's own vehicle?",
     "expected_sources": [
       "POL-002"
@@ -48,6 +52,7 @@
   },
   {
     "id": "Q05",
+    "reference_answer": "Front bumper damage may be considered if it results from a sudden accidental event during the active policy period, subject to exclusions and inspection.",
     "question": "When may accidental front bumper damage be considered under comprehensive cover?",
     "expected_sources": [
       "POL-001",
@@ -61,6 +66,7 @@
   },
   {
     "id": "Q06",
+    "reference_answer": "The sample policy excludes wear and tear.",
     "question": "How does the sample policy treat wear and tear?",
     "expected_sources": [
       "POL-001",
@@ -72,6 +78,7 @@
   },
   {
     "id": "Q07",
+    "reference_answer": "An incident after expiry falls outside the policy period. The policy was not active on the incident date.",
     "question": "What happens if the incident occurs after the policy expiry date?",
     "expected_sources": [
       "POL-006"
@@ -83,6 +90,7 @@
   },
   {
     "id": "Q08",
+    "reference_answer": "Collect a police or other authority report, the vehicle registration, and information about the keys where available.",
     "question": "What documents are needed for a theft claim?",
     "expected_sources": [
       "POL-004",
@@ -96,6 +104,7 @@
   },
   {
     "id": "Q09",
+    "reference_answer": "The sample standard deductible is INR 2,000, and depreciation for plastic parts is 10 percent.",
     "question": "What are the sample deductible and plastic-parts depreciation values?",
     "expected_sources": [
       "POL-005"
@@ -107,6 +116,7 @@
   },
   {
     "id": "Q10",
+    "reference_answer": "Mark the claim as pending documents, request the missing information, and record the action in the audit trail.",
     "question": "How should a missing required document be handled?",
     "expected_sources": [
       "SOP-001",
@@ -120,6 +130,7 @@
   },
   {
     "id": "Q11",
+    "reference_answer": "Verify the vehicle, damage, and severity; check the estimate against the rate card; and record the assumptions.",
     "question": "What are the steps for validating a repair estimate?",
     "expected_sources": [
       "SOP-004"
@@ -132,6 +143,7 @@
   },
   {
     "id": "Q12",
+    "reference_answer": "No. A historical claim is context only. Verify coverage under the current policy.",
     "question": "Can an old historical claim outcome determine coverage for a new claim?",
     "expected_sources": [
       "HIST-001",
@@ -145,6 +157,7 @@
   },
   {
     "id": "Q13",
+    "reference_answer": "Record the discrepancy as an indicator and refer it for human review. Do not label it fraud.",
     "question": "What should happen if claim dates and photographs conflict?",
     "expected_sources": [
       "SOP-005"
@@ -157,6 +170,7 @@
   },
   {
     "id": "Q14",
+    "reference_answer": "Collect photographs, an authority report where available, and the inspection findings.",
     "question": "What evidence is expected for fire damage?",
     "expected_sources": [
       "POL-004"
@@ -169,6 +183,7 @@
   },
   {
     "id": "Q15",
+    "reference_answer": "Complete the pre-assignment checklist, assign a surveyor from the roster, and record the assignment.",
     "question": "What is the process for surveyor assignment?",
     "expected_sources": [
       "SOP-003"
@@ -181,6 +196,7 @@
   },
   {
     "id": "Q16",
+    "reference_answer": "Check the cancellation effective date. Cancellation may affect policy status for an incident after that date.",
     "question": "What does policy cancellation mean for an incident after cancellation?",
     "expected_sources": [
       "POL-006"
@@ -192,6 +208,7 @@
   },
   {
     "id": "Q17",
+    "reference_answer": "A deductible reduces the payable amount for an admissible loss. It does not turn an excluded loss into a covered one.",
     "question": "What does a deductible do to the admissible amount?",
     "expected_sources": [
       "POL-005"
@@ -203,6 +220,7 @@
   },
   {
     "id": "Q18",
+    "reference_answer": "HIST-006 involved engine failure with no documented accidental event. It provides historical context only and does not create a binding rule.",
     "question": "Summarise historical case HIST-006 and explain whether it creates a binding rule.",
     "expected_sources": [
       "HIST-006"
