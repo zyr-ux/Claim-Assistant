@@ -1,5 +1,7 @@
+from collections.abc import Callable
 from typing import Any
 
+import httpx
 from pydantic import BaseModel, Field
 
 from claim_assistant.config.genai import build_chat_model
@@ -50,6 +52,8 @@ def generate_grounded_answer(
     chunks: list[dict[str, Any]],
     history_text: str = "",
     llm_client: Any = None,
+    *,
+    request_hook: Callable[[httpx.Request], None] | None = None,
 ) -> tuple[str, list[Citation]]:
     if not chunks:
         return "Insufficient evidence in the available documents to answer this question.", []
@@ -59,7 +63,7 @@ def generate_grounded_answer(
 
     llm = llm_client
     if llm is None:
-        llm = build_chat_model()
+        llm = build_chat_model(request_hook=request_hook) if request_hook else build_chat_model()
 
     if llm_client is None and hasattr(llm, "with_structured_output"):
         structured_llm = llm.with_structured_output(GroundedAnswer, method="json_schema")
