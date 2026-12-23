@@ -38,6 +38,7 @@ packages = [
 
 [tool.pytest.ini_options]
 testpaths = ["App-Backend/tests", "App-Frontend-Web/tests"]
+python_files = ["test_*.py", "evaluate_*.py"]
 pythonpath = ["App-Backend/src", "App-Frontend-Web/src"]
 
 [tool.ruff]

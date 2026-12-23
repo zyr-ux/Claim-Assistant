@@ -1,11 +1,12 @@
-import time
 from pathlib import Path
 
 import pytest
+from httpx import MockTransport, Request, Response
 
+from claim_assistant.config.genai import _GeminiEmbeddings
 from claim_assistant.observability.audit import get_case_audit_events, record_tool_audit_event
 from claim_assistant.observability.progress_events import map_graph_update_to_event
-from claim_assistant.observability.tracing import call_with_reliability, citation_only_fallback
+from claim_assistant.observability.tracing import citation_only_fallback
 
 
 def test_map_graph_update_to_event() -> None:
@@ -22,36 +23,23 @@ def test_map_graph_update_to_event() -> None:
     assert completed["event"] == "completed"
 
 
-def test_call_with_reliability_retries_transient_only() -> None:
-    attempts = {"count": 0}
+def test_embedding_provider_uses_native_timeout_and_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GOOGLE_API_KEY", "offline-test-key")
+    monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "false")
+    request_timeouts: list[float] = []
 
-    def flaky_call() -> str:
-        attempts["count"] += 1
-        if attempts["count"] < 2:
-            raise ConnectionError("temporary network issue")
-        return "ok"
+    def respond(request: Request) -> Response:
+        request_timeouts.append(request.extensions["timeout"]["read"])
+        if len(request_timeouts) == 1:
+            return Response(503, json={"error": {"code": 503, "message": "Temporary outage", "status": "UNAVAILABLE"}})
+        return Response(200, json={"embeddings": [{"values": [0.1, 0.2]}]})
 
-    assert call_with_reliability(flaky_call, timeout_seconds=2.0, max_retries=2, backoff_seconds=0.01) == "ok"
-    assert attempts["count"] == 2
-
-    val_attempts = {"count": 0}
-
-    def validation_error_call() -> str:
-        val_attempts["count"] += 1
-        raise ValueError("bad input")
-
-    with pytest.raises(ValueError):
-        call_with_reliability(validation_error_call, timeout_seconds=2.0, max_retries=2, backoff_seconds=0.01)
-    assert val_attempts["count"] == 1
-
-
-def test_call_with_reliability_timeout() -> None:
-    def slow_call() -> str:
-        time.sleep(0.2)
-        return "done"
-
-    with pytest.raises(TimeoutError):
-        call_with_reliability(slow_call, timeout_seconds=0.02, max_retries=0, backoff_seconds=0.01)
+    embeddings = _GeminiEmbeddings(
+        model="models/gemini-embedding-001",
+        client_args={"transport": MockTransport(respond)},
+    )
+    assert embeddings.embed_query("windscreen") == [0.1, 0.2]
+    assert request_timeouts == [15.0, 15.0]
 
 
 def test_citation_only_fallback() -> None:

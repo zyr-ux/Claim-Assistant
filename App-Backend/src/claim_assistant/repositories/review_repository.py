@@ -5,6 +5,9 @@ from pathlib import Path
 from typing import Any
 
 from claim_assistant.config.database import get_sqlite_connection
+from claim_assistant.repositories.audit_repository import insert_audit_event
+
+_CHECKPOINT_COLUMNS = ("assessment_id", "checkpoint_id", "interrupt_id")
 
 
 def _connect(db_path: Path | None = None) -> sqlite3.Connection:
@@ -23,12 +26,56 @@ def _connect(db_path: Path | None = None) -> sqlite3.Connection:
             reason TEXT,
             idempotency_key TEXT UNIQUE NOT NULL,
             created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
+            updated_at TEXT NOT NULL,
+            assessment_id TEXT,
+            checkpoint_id TEXT,
+            interrupt_id TEXT
         )
         """
     )
     conn.commit()
+    columns: set[str] = set()
+    for row in conn.execute("PRAGMA table_info(review_requests)"):
+        columns.add(row["name"])
+    if not set(_CHECKPOINT_COLUMNS).issubset(columns):
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            columns = set()
+            for row in conn.execute("PRAGMA table_info(review_requests)"):
+                columns.add(row["name"])
+            for column in _CHECKPOINT_COLUMNS:
+                if column not in columns:
+                    conn.execute(f"ALTER TABLE review_requests ADD COLUMN {column} TEXT")
     return conn
+
+
+def get_review_by_key(idempotency_key: str, db_path: Path | None = None) -> dict[str, Any] | None:
+    conn = _connect(db_path)
+    try:
+        row = conn.execute(
+            "SELECT * FROM review_requests WHERE idempotency_key = ?", (idempotency_key,)
+        ).fetchone()
+        if row is not None:
+            return dict(row)
+        return None
+    finally:
+        conn.close()
+
+
+def check_review_retry(
+    review: dict[str, Any], claim_id: str, thread_id: str, recommendation: str, summary: str, assessment_id: str | None
+) -> dict[str, Any]:
+    if (
+        (review["claim_id"], review["thread_id"], review["ai_recommendation"], review["summary"])
+        != (claim_id, thread_id, recommendation, summary)
+        or (assessment_id is not None and review["assessment_id"] != assessment_id)
+    ):
+        return {
+            "ok": False,
+            "error_code": "IDEMPOTENCY_CONFLICT",
+            "message": "This idempotency key belongs to a different review submission.",
+        }
+    return review
 
 
 def create_review_request(
@@ -38,30 +85,42 @@ def create_review_request(
     summary: str,
     idempotency_key: str,
     db_path: Path | None = None,
+    *,
+    assessment_id: str | None = None,
+    checkpoint_id: str | None = None,
+    interrupt_id: str | None = None,
+    actor: str | None = None,
 ) -> dict[str, Any]:
     conn = _connect(db_path)
     try:
+        conn.execute("BEGIN IMMEDIATE")
         existing = conn.execute(
             "SELECT * FROM review_requests WHERE idempotency_key = ?",
             (idempotency_key,),
         ).fetchone()
         if existing is not None:
-            if str(existing["claim_id"]) != claim_id:
+            return check_review_retry(dict(existing), claim_id, thread_id, ai_recommendation, summary, assessment_id)
+
+        if assessment_id is not None:
+            existing_run = conn.execute(
+                "SELECT review_id FROM review_requests WHERE assessment_id = ?", (assessment_id,)
+            ).fetchone()
+            if existing_run is not None:
                 return {
                     "ok": False,
-                    "error_code": "IDEMPOTENCY_CONFLICT",
-                    "message": "idempotency_key already used for a different claim",
+                    "error_code": "ASSESSMENT_ALREADY_SUBMITTED",
+                    "message": "This assessment already has a review request.",
                 }
-            return dict(existing)
 
         review_id = "REV-" + uuid.uuid4().hex[:8].upper()
         now = datetime.now(UTC).isoformat()
-        conn.execute(
+        row = conn.execute(
             """
             INSERT INTO review_requests (
                 review_id, claim_id, thread_id, ai_recommendation, summary,
-                status, idempotency_key, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                status, idempotency_key, created_at, updated_at, assessment_id, checkpoint_id, interrupt_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            RETURNING *
             """,
             (
                 review_id,
@@ -73,21 +132,22 @@ def create_review_request(
                 idempotency_key,
                 now,
                 now,
+                assessment_id,
+                checkpoint_id,
+                interrupt_id,
             ),
-        )
-        conn.commit()
-        row = conn.execute(
-            "SELECT * FROM review_requests WHERE review_id = ?",
-            (review_id,),
         ).fetchone()
-        if row is None:
-            return {}
+        if actor is not None:
+            insert_audit_event(
+                conn, claim_id, "review_requested", actor, {"review_id": review_id, "thread_id": thread_id}
+            )
+        conn.commit()
         return dict(row)
     finally:
         conn.close()
 
 
-def update_review_decision(
+def record_review_decision(
     review_id: str,
     decision: str,
     reviewer_id: str,
@@ -96,29 +156,41 @@ def update_review_decision(
 ) -> dict[str, Any] | None:
     conn = _connect(db_path)
     try:
-        existing = conn.execute(
-            "SELECT * FROM review_requests WHERE review_id = ?",
-            (review_id,),
-        ).fetchone()
-        if existing is None or str(existing["status"]) != "pending":
-            return None
-
-        now = datetime.now(UTC).isoformat()
-        conn.execute(
+        row = conn.execute(
             """
             UPDATE review_requests
-            SET status = ?, decision = ?, reviewer_id = ?, reason = ?, updated_at = ?
-            WHERE review_id = ? AND status = ?
+            SET decision = ?, reviewer_id = ?, reason = ?, updated_at = ?
+            WHERE review_id = ? AND status = 'pending' AND decision IS NULL
+            RETURNING *
             """,
-            ("completed", decision, reviewer_id, reason, now, review_id, "pending"),
-        )
-        conn.commit()
-        row = conn.execute(
-            "SELECT * FROM review_requests WHERE review_id = ?",
-            (review_id,),
+            (decision, reviewer_id, reason, datetime.now(UTC).isoformat(), review_id),
         ).fetchone()
         if row is None:
             return None
+        insert_audit_event(
+            conn,
+            row["claim_id"],
+            "review_decision",
+            reviewer_id,
+            {"review_id": review_id, "decision": decision, "reason": reason},
+        )
+        conn.commit()
+        return dict(row)
+    finally:
+        conn.close()
+
+
+def complete_review(review_id: str, db_path: Path | None = None) -> dict[str, Any]:
+    conn = _connect(db_path)
+    try:
+        row = conn.execute(
+            """
+            UPDATE review_requests SET status = 'completed', updated_at = ?
+            WHERE review_id = ? AND decision IS NOT NULL RETURNING *
+            """,
+            (datetime.now(UTC).isoformat(), review_id),
+        ).fetchone()
+        conn.commit()
         return dict(row)
     finally:
         conn.close()

@@ -5,18 +5,18 @@ from typing import Annotated, Any, cast
 
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.graph import END, START, StateGraph
 from typing_extensions import TypedDict
 
 from claim_assistant.agents.assessment_agent.assessment_graph import build_claim_graph
+from claim_assistant.agents.assessment_agent.review_flow import build_assessment_config
 from claim_assistant.agents.assessment_agent.state import build_initial_claim_state
 from claim_assistant.agents.chat_agent.chat_graph import build_chat_graph
 from claim_assistant.agents.guardrails import validate_user_input
 from claim_assistant.agents.orchestrator_agent.prompts import ORCHESTRATOR_ROUTING_PROMPT, ORCHESTRATOR_SYSTEM_PROMPT
 from claim_assistant.agents.react_loop import parse_tool_message_content
 from claim_assistant.config.database import get_checkpointer
-from claim_assistant.config.settings import GEMINI_CHAT_MODEL
+from claim_assistant.config.genai import build_chat_model
 from claim_assistant.schemas.agents import RouteDecision
 
 ORCHESTRATOR_PROMPT = ChatPromptTemplate.from_messages(
@@ -89,7 +89,7 @@ def route_node(state: OrchestratorState) -> dict[str, Any]:
             "events": ["routed:claim_assessment"],
         }
 
-    llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
+    llm = build_chat_model()
     messages = ORCHESTRATOR_PROMPT.format_messages(prompt=state["prompt"])
     structured_llm = llm.with_structured_output(RouteDecision, method="json_schema")
     decision = cast(RouteDecision, structured_llm.invoke(messages))
@@ -178,7 +178,7 @@ def claim_agent_node(state: OrchestratorState) -> dict[str, Any]:
     )
     claim_result = claim_graph.invoke(
         initial_state,
-        config={"configurable": {"thread_id": thread_id}, "recursion_limit": 25},
+        config=build_assessment_config(10, thread_id=thread_id),
     )
     return {
         "result": claim_result,

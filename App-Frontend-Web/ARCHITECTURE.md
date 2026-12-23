@@ -8,17 +8,15 @@
 flowchart TD
     User["User (Claims Officer / Reviewer)"] --> App["Streamlit App Shell (Sidebar & Role Switcher)"]
 
-    App --> Chat["Chat View (Async)"]
-    App --> Assess["Assessment View (NDJSON Stream)"]
-    App --> Review["Review & Audit View"]
+    subgraph Views["Workspace Views"]
+        Chat["Chat View"]
+        Assess["Assessment View"]
+        Review["Review & Audit View"]
+    end
 
-    Chat --> Cite["Inline Citation Tooltips & Cards"]
-    Assess --> Cite
-
-    Chat --> API["HTTP Client & Cache -> FastAPI Backend"]
-    Assess --> API
-    Review --> API
-    App --> API
+    App --> Views
+    Views --> Cite["Citation Tooltips & Cards"]
+    Views --> API["FastAPI Backend"]
 ```
 
 ---

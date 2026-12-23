@@ -25,6 +25,7 @@ class SubmitReviewBody(BaseModel):
     ai_recommendation: str
     summary: str
     idempotency_key: str
+    assessment_id: str | None = None
 
 
 class HealthResponse(BaseModel):

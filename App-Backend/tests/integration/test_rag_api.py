@@ -3,6 +3,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from claim_assistant.api.main import create_app
@@ -10,6 +11,49 @@ from claim_assistant.api.main import create_app
 
 def _make_client() -> TestClient:
     return TestClient(create_app())
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "provider", "error_code"),
+    [
+        (
+            "/knowledge/query",
+            {"question": "What is the deductible?"},
+            "claim_assistant.agents.chat_agent.chat_graph.build_chat_model",
+            "QUERY_ERROR",
+        ),
+        (
+            "/claims/CLM-1001/preliminary-assessment",
+            {"thread_id": "provider-timeout", "stream": True},
+            "claim_assistant.agents.assessment_agent.nodes.build_chat_model",
+            "ASSESSMENT_ERROR",
+        ),
+    ],
+)
+def test_stream_ends_with_safe_failure_on_provider_timeout(
+    path: str,
+    body: dict[str, Any],
+    provider: str,
+    error_code: str,
+    monkeypatch: pytest.MonkeyPatch,
+    offline_llm: None,
+) -> None:
+    def time_out() -> Any:
+        raise TimeoutError("private upstream error")
+
+    monkeypatch.setattr(provider, time_out)
+    response = _make_client().post(path, json=body)
+    assert response.status_code == 200
+    events: list[dict[str, Any]] = []
+    failed_events: list[dict[str, Any]] = []
+    for line in response.text.splitlines():
+        event = json.loads(line)
+        events.append(event)
+        if event["event"] == "failed":
+            failed_events.append(event)
+    assert failed_events == [events[-1]]
+    assert events[-1]["error_code"] == error_code
+    assert "private upstream error" not in response.text
 
 
 def test_health_and_correlation_id(monkeypatch: Any, tmp_path: Path) -> None:
@@ -238,7 +282,7 @@ def test_claim_details_and_preliminary_assessment_routes(monkeypatch: Any, tmp_p
 
     streamed = client.post(
         "/claims/CLM-1001/preliminary-assessment",
-        json={"thread_id": "thr-real-stream-1", "stream": True},
+        json={"thread_id": "thr-real-stream-1", "max_steps": 1, "stream": True},
     )
     assert streamed.status_code == 200
     lines = streamed.text.strip().splitlines()
@@ -247,37 +291,32 @@ def test_claim_details_and_preliminary_assessment_routes(monkeypatch: Any, tmp_p
     for line in lines:
         event_names.append(json.loads(line)["event"])
     assert event_names[0] == "claim_loaded"
-    assert "review_required" in event_names
+    assert event_names[-1] == "review_required"
+    assert json.loads(lines[-1])["update"]["assessment_id"]
 
     stream_audit = client.get("/cases/CLM-1001/audit")
     assert stream_audit.status_code == 200
     assert len(stream_audit.json()["events"]) == 2
 
 
-def test_review_lifecycle_and_audit_routes(monkeypatch: Any, tmp_path: Path) -> None:
-    db_file = tmp_path / "api_reviews.db"
+def test_review_lifecycle_and_audit_routes(monkeypatch: Any, offline_llm: None) -> None:
+    def empty_retrieve(**_: Any) -> list[dict[str, Any]]:
+        return []
 
-    def _temp_sqlite(db_path: Path | None = None) -> sqlite3.Connection:
-        target = db_path
-        if target is None:
-            target = db_file
-        conn = sqlite3.connect(str(target))
-        conn.row_factory = sqlite3.Row
-        return conn
-
-    class _StubGraph:
-        def invoke(self, state: Any, config: dict[str, Any] | None = None) -> dict[str, Any]:
-            del state, config
-            return {"human_decision": {"decision": "approve"}, "recommendation": "approved"}
-
-    def _stub_build_graph() -> _StubGraph:
-        return _StubGraph()
-
-    monkeypatch.setattr("claim_assistant.repositories.review_repository.get_sqlite_connection", _temp_sqlite)
-    monkeypatch.setattr("claim_assistant.repositories.audit_repository.get_sqlite_connection", _temp_sqlite)
-    monkeypatch.setattr("claim_assistant.agents.assessment_agent.review_flow.build_claim_graph", _stub_build_graph)
-
+    monkeypatch.setattr("claim_assistant.agents.assessment_agent.nodes.hybrid_retrieve", empty_retrieve)
     client = _make_client()
+
+    def assessment_body(claim_id: str, thread_id: str, key: str) -> dict[str, Any]:
+        response = client.post(f"/claims/{claim_id}/preliminary-assessment", json={"thread_id": thread_id})
+        assert response.status_code == 200
+        assessment = response.json()
+        return {
+            "thread_id": thread_id,
+            "assessment_id": assessment["assessment_id"],
+            "ai_recommendation": assessment["recommendation"],
+            "summary": assessment["summary"],
+            "idempotency_key": key,
+        }
 
     missing_claim_review = client.post(
         "/claims/CLM-9999/submit-for-review",
@@ -291,14 +330,14 @@ def test_review_lifecycle_and_audit_routes(monkeypatch: Any, tmp_path: Path) -> 
     )
     assert missing_claim_review.status_code == 404
 
+    submission = assessment_body("CLM-1004", "thr-1004", "idem-1004-1")
+    wrong_summary = client.post("/claims/CLM-1004/submit-for-review", json={**submission, "summary": "Other run"})
+    assert wrong_summary.status_code == 409
+    assert wrong_summary.json()["error_code"] == "ASSESSMENT_NOT_REVIEWABLE"
+
     submit_res = client.post(
         "/claims/CLM-1004/submit-for-review",
-        json={
-            "thread_id": "thr-1004",
-            "ai_recommendation": "ready_for_human_review",
-            "summary": "All checks passed.",
-            "idempotency_key": "idem-1004-1",
-        },
+        json=submission,
         headers={"X-User-Role": "claims_officer"},
     )
     assert submit_res.status_code == 200
@@ -306,16 +345,13 @@ def test_review_lifecycle_and_audit_routes(monkeypatch: Any, tmp_path: Path) -> 
 
     dup_res = client.post(
         "/claims/CLM-1004/submit-for-review",
-        json={
-            "thread_id": "thr-1004",
-            "ai_recommendation": "ready_for_human_review",
-            "summary": "All checks passed.",
-            "idempotency_key": "idem-1004-1",
-        },
+        json=submission,
         headers={"X-User-Role": "claims_officer"},
     )
     assert dup_res.status_code == 200
     assert dup_res.json()["review"]["review_id"] == review_id
+    newer_run = assessment_body("CLM-1002", "thr-1004", "idem-1002-1")
+    assert newer_run["assessment_id"] != submission["assessment_id"]
 
     idem_conflict = client.post(
         "/claims/CLM-1001/submit-for-review",
@@ -360,6 +396,7 @@ def test_review_lifecycle_and_audit_routes(monkeypatch: Any, tmp_path: Path) -> 
     )
     assert approved.status_code == 200
     assert approved.json()["review"]["status"] == "completed"
+    assert approved.json()["workflow_state"]["claim_id"] == "CLM-1004"
 
     duplicate_decision = client.post(
         f"/reviews/{review_id}/decision",
@@ -371,12 +408,7 @@ def test_review_lifecycle_and_audit_routes(monkeypatch: Any, tmp_path: Path) -> 
 
     reject_submit = client.post(
         "/claims/CLM-1002/submit-for-review",
-        json={
-            "thread_id": "thr-1002",
-            "ai_recommendation": "needs_review",
-            "summary": "Check bumper",
-            "idempotency_key": "idem-1002-reject",
-        },
+        json=newer_run,
         headers={"X-User-Role": "claims_officer"},
     )
     assert reject_submit.status_code == 200
@@ -401,9 +433,7 @@ def test_review_lifecycle_and_audit_routes(monkeypatch: Any, tmp_path: Path) -> 
     audit_res = client.get("/cases/CLM-1004/audit")
     assert audit_res.status_code == 200
     events = audit_res.json()["events"]
-    assert len(events) >= 2
-    event_types = []
+    event_types: list[str] = []
     for item in events:
         event_types.append(item["event_type"])
-    assert "review_requested" in event_types
-    assert "review_decision" in event_types
+    assert event_types == ["preliminary_assessment", "review_requested", "review_decision"]

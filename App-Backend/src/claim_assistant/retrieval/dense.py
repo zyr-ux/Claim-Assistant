@@ -4,10 +4,10 @@ from typing import Any
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_core.vectorstores import VectorStoreRetriever
-from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
 from claim_assistant.config.database import get_chroma_client
-from claim_assistant.config.settings import CHROMA_COLLECTION_NAME, CHROMA_DIR, GEMINI_EMBEDDING_MODEL
+from claim_assistant.config.genai import build_embeddings
+from claim_assistant.config.settings import CHROMA_COLLECTION_NAME, CHROMA_DIR
 from claim_assistant.retrieval.filters import build_chroma_where_filter
 
 
@@ -50,7 +50,7 @@ def build_dense_retriever(
 
     embedder = embeddings_client
     if embedder is None:
-        embedder = GoogleGenerativeAIEmbeddings(model=GEMINI_EMBEDDING_MODEL)
+        embedder = build_embeddings()
 
     client = get_chroma_client(persist_dir=target_dir)
     vectorstore = Chroma(

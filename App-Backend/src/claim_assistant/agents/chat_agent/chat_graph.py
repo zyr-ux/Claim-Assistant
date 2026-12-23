@@ -4,7 +4,6 @@ from typing import Annotated, Any, cast
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.tools import tool
-from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 from typing_extensions import TypedDict
@@ -14,11 +13,13 @@ from claim_assistant.agents.orchestrator_agent.prompts import ORCHESTRATOR_SYSTE
 from claim_assistant.agents.react_loop import (
     collect_tool_tracking_updates,
     extract_chunks_and_citations_from_messages,
+    number_search_messages,
     should_continue_tools,
 )
 from claim_assistant.config.database import get_checkpointer
-from claim_assistant.config.settings import CHROMA_COLLECTION_NAME, GEMINI_CHAT_MODEL
-from claim_assistant.rag.answer_generator import extract_text_content, format_context, generate_grounded_answer
+from claim_assistant.config.genai import build_chat_model
+from claim_assistant.config.settings import CHROMA_COLLECTION_NAME
+from claim_assistant.rag.answer_generator import extract_text_content, generate_grounded_answer
 from claim_assistant.rag.citations import filter_citations_by_answer
 from claim_assistant.retrieval.retriever import hybrid_retrieve
 
@@ -96,7 +97,6 @@ def _build_role_scoped_search_tool(state: ChatState):
         return {
             "ok": True,
             "count": len(chunks),
-            "context_text": format_context(chunks),
             "results": chunks,
         }
 
@@ -159,7 +159,7 @@ def chat_agent_node(state: ChatState) -> dict[str, Any]:
 
     llm = state.get("llm_client")
     if llm is None:
-        llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
+        llm = build_chat_model()
 
     search_tool = _build_role_scoped_search_tool(state)
     llm_with_tools = llm.bind_tools([search_tool])
@@ -175,7 +175,7 @@ def chat_tools_node(state: ChatState) -> dict[str, Any]:
     current_messages = list(state.get("lc_messages", []))
     tool_result = tool_node.invoke({"messages": current_messages})
     new_tool_messages: list[BaseMessage] = tool_result.get("messages", [])
-    updated_messages = current_messages + new_tool_messages
+    updated_messages = number_search_messages(current_messages + new_tool_messages, len(current_messages))
 
     tracking = collect_tool_tracking_updates(
         messages=updated_messages,
@@ -203,7 +203,7 @@ def route_chat_tools(state: ChatState) -> str:
 def force_finalize_chat_node(state: ChatState) -> dict[str, Any]:
     llm = state.get("llm_client")
     if llm is None:
-        llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
+        llm = build_chat_model()
 
     messages = list(state.get("lc_messages", []))
     messages.append(

@@ -1,9 +1,8 @@
 from typing import Any
 
-from langchain_google_genai import ChatGoogleGenerativeAI
 from pydantic import BaseModel, Field
 
-from claim_assistant.config.settings import GEMINI_CHAT_MODEL
+from claim_assistant.config.genai import build_chat_model
 from claim_assistant.rag.citations import extract_citations, filter_citations_by_answer
 from claim_assistant.rag.prompts import build_rag_prompt
 from claim_assistant.schemas.assessment import Citation
@@ -60,7 +59,7 @@ def generate_grounded_answer(
 
     llm = llm_client
     if llm is None:
-        llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
+        llm = build_chat_model()
 
     if llm_client is None and hasattr(llm, "with_structured_output"):
         structured_llm = llm.with_structured_output(GroundedAnswer, method="json_schema")

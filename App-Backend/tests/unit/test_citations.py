@@ -1,6 +1,8 @@
+import json
+
 from langchain_core.messages import ToolMessage
 
-from claim_assistant.agents.react_loop import extract_chunks_and_citations_from_messages
+from claim_assistant.agents.react_loop import extract_chunks_and_citations_from_messages, number_search_messages
 from claim_assistant.rag.answer_generator import format_context
 from claim_assistant.rag.citations import extract_citations, filter_citations_by_answer
 from claim_assistant.rag.prompts import build_rag_prompt
@@ -81,12 +83,12 @@ def test_extract_chunks_and_citations_from_tool_messages() -> None:
     ]
     messages = [
         ToolMessage(
-            content={"ok": True, "results": policy_chunks},
+            content=json.dumps({"ok": True, "results": policy_chunks}),
             name="tool_search_knowledge",
             tool_call_id="call-1",
         ),
         ToolMessage(
-            content={"ok": True, "results": sop_chunks},
+            content=json.dumps({"ok": True, "results": sop_chunks}),
             name="tool_search_knowledge",
             tool_call_id="call-2",
         ),
@@ -114,8 +116,8 @@ def test_filter_citations_by_answer_keeps_and_renumbers_referenced_indices() -> 
     assert len(filtered_single) == 1
     assert filtered_single[0]["document_id"] == "CLM-1001"
 
-    text_sparse, filtered_sparse = filter_citations_by_answer("See [3] and [1] and [99] for details.", citations)
-    assert text_sparse == "See [1] and [2] and [99] for details."
+    text_sparse, filtered_sparse = filter_citations_by_answer("See [3] and [1] for details [99].", citations)
+    assert text_sparse == "See [1] and [2] for details."
     assert len(filtered_sparse) == 2
     assert filtered_sparse[0]["index"] == 1
     assert filtered_sparse[0]["document_id"] == "CLM-1003"
@@ -150,4 +152,28 @@ def test_filter_citations_by_answer_returns_empty_when_unreferenced_or_empty() -
     assert second_only_citations[0].document_id == "CLM-1002"
 
     assert filter_citations_by_answer("", models) == ("", [])
-    assert filter_citations_by_answer("See [1].", []) == ("See [1].", [])
+    assert filter_citations_by_answer("See [1].", []) == ("See.", [])
+
+
+def test_search_messages_use_the_same_citation_numbers_as_finalization() -> None:
+    def search_result(call_id: str, *document_ids: str) -> ToolMessage:
+        chunks: list[dict[str, Any]] = []
+        for doc_id in document_ids:
+            chunks.append({"chunk_id": doc_id, "text": doc_id, "metadata": {"document_id": doc_id}})
+        return ToolMessage(
+            name="tool_search_knowledge", tool_call_id=call_id, content=json.dumps({"results": chunks})
+        )
+
+    first_round = number_search_messages([search_result("first", "POL-001")], 0)
+    messages = number_search_messages(first_round + [search_result("second", "SOP-002", "POL-001")], 1)
+    context = json.loads(str(messages[-1].content))["context_text"]
+    assert "[2] [SOP-002" in context
+    assert "[1] [POL-001" in context
+
+    _, citations = extract_chunks_and_citations_from_messages(messages)
+    answer, cited = filter_citations_by_answer("The second result applies [2, 9].", citations)
+    assert answer == "The second result applies [1]."
+    cited_pairs: list[tuple[int, str]] = []
+    for citation in cited:
+        cited_pairs.append((citation["index"], citation["document_id"]))
+    assert cited_pairs == [(1, "SOP-002")]

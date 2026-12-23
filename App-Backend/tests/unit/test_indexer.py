@@ -9,7 +9,7 @@ from claim_assistant.config.database import (
     get_chroma_collection,
     reset_chroma_client,
 )
-from claim_assistant.ingestion.indexer import index_documents
+from claim_assistant.ingestion.indexer import index_documents, reindex_document
 from claim_assistant.schemas.documents import DocumentChunk
 
 
@@ -116,6 +116,39 @@ def test_index_documents_preserves_existing_collection_on_embedding_failure(tmp_
 
     collection = get_chroma_collection(collection_name=collection_name, persist_dir=chroma_dir)
     assert collection.count() == 1
+
+
+def test_document_reindex_preserves_chunks_on_failure_and_removes_stale_chunks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = tmp_path / "chroma"
+    original = [_make_chunk("DOC-1", 0, "Original"), _make_chunk("DOC-1", 1, "Stale")]
+    other = _make_chunk("DOC-2", 0, "Unrelated")
+    replacement = [_make_chunk("DOC-1", 0, "Replacement")]
+    index_documents([*original, other], persist_dir=directory, embeddings_client=_StubEmbeddings())
+    collection = get_chroma_collection(persist_dir=directory)
+
+    with pytest.raises(RuntimeError, match="embedding API unavailable"):
+        reindex_document("DOC-1", replacement, persist_dir=directory, embeddings_client=_StubEmbeddings(fail=True))
+    assert set(collection.get(include=["documents"])["documents"]) == {"Original", "Stale", "Unrelated"}
+
+    assert reindex_document("DOC-1", [], persist_dir=directory) == 0
+    assert collection.count() == 3
+    with monkeypatch.context() as context:
+        def fail_delete(**_: Any) -> None:
+            raise RuntimeError("simulated Chroma write failure")
+
+        def return_collection(**_: Any) -> Any:
+            return collection
+
+        context.setattr(collection, "delete", fail_delete)
+        context.setattr("claim_assistant.ingestion.indexer.get_chroma_collection", return_collection)
+        with pytest.raises(RuntimeError, match="simulated Chroma write failure"):
+            reindex_document("DOC-1", replacement, persist_dir=directory, embeddings_client=_StubEmbeddings())
+        assert set(collection.get(include=["documents"])["documents"]) == {"Original", "Stale", "Unrelated"}
+
+    assert reindex_document("DOC-1", replacement, persist_dir=directory, embeddings_client=_StubEmbeddings()) == 1
+    assert set(collection.get(include=["documents"])["documents"]) == {"Replacement", "Unrelated"}
 
 
 def test_chroma_write_lock_creates_sibling_lock_and_allows_reentry_after_exit(tmp_path: Path) -> None:

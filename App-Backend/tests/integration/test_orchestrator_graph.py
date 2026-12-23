@@ -35,7 +35,7 @@ def test_orchestrator_routes_to_claim_agent(monkeypatch: Any, offline_llm: None)
         thread_id="orch-claim-1001",
     )
     assert output["route"] == "claim_assessment"
-    assert output["result"]["recommendation"] == "ready_for_human_review"
+    assert output["result"]["recommendation"] == "needs_review"
     assert len(output["result"]["citations"]) == 1
     assert "routed:claim_assessment" in output["events"]
 

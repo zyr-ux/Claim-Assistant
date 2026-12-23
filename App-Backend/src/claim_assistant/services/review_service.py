@@ -20,6 +20,9 @@ def submit_claim_for_review(
     idempotency_key: str,
     actor: str = "claims_officer",
     db_path: Path | None = None,
+    *,
+    assessment_id: str | None = None,
+    graph: Any = None,
 ) -> dict[str, Any]:
     if not claim_id.strip() or not thread_id.strip() or not idempotency_key.strip():
         return {
@@ -40,6 +43,8 @@ def submit_claim_for_review(
         idempotency_key=idempotency_key.strip(),
         actor=actor,
         db_path=db_path,
+        assessment_id=assessment_id,
+        graph=graph,
     )
     if review.get("ok") is False:
         return review

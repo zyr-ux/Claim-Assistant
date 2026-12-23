@@ -1,8 +1,8 @@
+import json
 from typing import Any
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
-from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.prebuilt import ToolNode
 from langgraph.types import interrupt
 
@@ -11,18 +11,16 @@ from claim_assistant.agents.orchestrator_agent.prompts import ORCHESTRATOR_SYSTE
 from claim_assistant.agents.react_loop import (
     collect_tool_tracking_updates,
     extract_chunks_and_citations_from_messages,
-    parse_tool_message_content,
+    number_search_messages,
     should_continue_tools,
 )
-from claim_assistant.config.settings import GEMINI_CHAT_MODEL
-from claim_assistant.rag.answer_generator import extract_text_content, format_context
+from claim_assistant.config.genai import build_chat_model
+from claim_assistant.rag.answer_generator import extract_text_content
 from claim_assistant.rag.citations import filter_citations_by_answer
 from claim_assistant.retrieval.retriever import hybrid_retrieve
-from claim_assistant.tools.tool_nodes import (
-    tool_calculate_repair_estimate,
-    tool_get_claim_details,
-    tool_lookup_policy_coverage,
-)
+from claim_assistant.tools.claims import get_claim_details
+from claim_assistant.tools.estimates import calculate_repair_estimate
+from claim_assistant.tools.policy import lookup_policy_coverage
 
 
 def _build_assessment_tools(role: str) -> list[Any]:
@@ -50,16 +48,31 @@ def _build_assessment_tools(role: str) -> list[Any]:
         return {
             "ok": True,
             "count": len(chunks),
-            "context_text": format_context(chunks),
             "results": chunks,
         }
 
-    return [
-        tool_get_claim_details,
-        tool_lookup_policy_coverage,
-        tool_calculate_repair_estimate,
-        tool_search_knowledge,
-    ]
+    return [tool_search_knowledge]
+
+
+def load_claim_node(state: ClaimAssessmentState) -> dict[str, Any]:
+    claim = get_claim_details(state["claim_id"])
+    if not claim["ok"]:
+        return {"error": claim["error_code"], "events": ["failed:claim_not_found"]}
+    return {"claim": claim, "events": ["claim_loaded"]}
+
+
+def check_policy_node(state: ClaimAssessmentState) -> dict[str, Any]:
+    claim = state["claim"]
+    assert claim is not None
+    policy = lookup_policy_coverage(claim["policy_number"], claim["incident_date"], claim["damage_type"])
+    return {"policy_check": policy, "events": ["policy_checked"]}
+
+
+def calculate_estimate_node(state: ClaimAssessmentState) -> dict[str, Any]:
+    claim = state["claim"]
+    assert claim is not None
+    estimate = calculate_repair_estimate(claim["damage_type"], claim["vehicle_type"], claim["severity"])
+    return {"estimate": estimate, "events": ["estimate_calculated"]}
 
 
 def prepare_assessment_chat_node(state: ClaimAssessmentState) -> dict[str, Any]:
@@ -67,9 +80,9 @@ def prepare_assessment_chat_node(state: ClaimAssessmentState) -> dict[str, Any]:
     claim_id = state["claim_id"]
     user_prompt = (
         f"Assess motor insurance claim '{claim_id}'. "
-        "Use the available tools to fetch the claim details, check policy coverage, "
-        "search relevant policy/SOP documents, and calculate the repair estimate if the claim exists. "
-        "Then provide a concise, cited assessment summary."
+        "Use the supplied claim details, policy check, and repair estimate. "
+        "Search relevant policy/SOP documents and provide a concise, cited assessment summary.\n"
+        + json.dumps({"claim": state["claim"], "policy_check": state["policy_check"], "estimate": state["estimate"]})
     )
     lc_messages: list[BaseMessage] = [
         SystemMessage(content=system_prompt),
@@ -84,7 +97,7 @@ def prepare_assessment_chat_node(state: ClaimAssessmentState) -> dict[str, Any]:
 
 
 def assessment_agent_node(state: ClaimAssessmentState) -> dict[str, Any]:
-    llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
+    llm = build_chat_model()
     tools = _build_assessment_tools(state.get("role", "claims_officer"))
     llm_with_tools = llm.bind_tools(tools)
     current_messages = list(state.get("lc_messages", []))
@@ -97,10 +110,9 @@ def assessment_tools_node(state: ClaimAssessmentState) -> dict[str, Any]:
     tools = _build_assessment_tools(state.get("role", "claims_officer"))
     tool_node = ToolNode(tools)
     current_messages = list(state.get("lc_messages", []))
-    prev_len = len(current_messages)
     tool_result = tool_node.invoke({"messages": current_messages})
     new_tool_messages: list[BaseMessage] = tool_result.get("messages", [])
-    updated_messages = current_messages + new_tool_messages
+    updated_messages = number_search_messages(current_messages + new_tool_messages, len(current_messages))
 
     tracking = collect_tool_tracking_updates(
         messages=updated_messages,
@@ -109,56 +121,14 @@ def assessment_tools_node(state: ClaimAssessmentState) -> dict[str, Any]:
         prev_seen_calls=list(state.get("seen_tool_calls", [])),
     )
 
-    updates: dict[str, Any] = {
-        "lc_messages": updated_messages,
-        "step_count": tracking["step_count"],
-        "consecutive_tool_errors": tracking["consecutive_tool_errors"],
-        "seen_tool_calls": tracking["seen_tool_calls"],
-    }
-
     events: list[str] = []
-    claim = state.get("claim")
-    policy_check = state.get("policy_check")
-    estimate = state.get("estimate")
-    error = state.get("error")
-    recommendation = state.get("recommendation", "")
-
-    for msg in updated_messages[prev_len:]:
-        if not isinstance(msg, ToolMessage):
-            continue
-        payload = parse_tool_message_content(msg.content)
-        if not isinstance(payload, dict):
-            continue
-        if msg.name == "tool_get_claim_details":
-            if not payload.get("ok"):
-                error = str(payload.get("error_code", "CLAIM_NOT_FOUND"))
-                recommendation = "claim_not_found"
-                events.append("failed:claim_not_found")
-            else:
-                claim = payload
-                error = None
-                events.append("claim_loaded")
-        elif msg.name == "tool_lookup_policy_coverage":
-            policy_check = payload
-            events.append("policy_checked")
-        elif msg.name == "tool_search_knowledge":
+    for message in new_tool_messages:
+        if isinstance(message, ToolMessage) and message.name == "tool_search_knowledge" and message.status == "success":
             events.append("evidence_retrieved")
-        elif msg.name == "tool_calculate_repair_estimate":
-            estimate = payload
-            events.append("estimate_calculated")
-
-    updates["claim"] = claim
-    updates["policy_check"] = policy_check
-    updates["estimate"] = estimate
-    updates["error"] = error
-    updates["recommendation"] = recommendation
-    updates["events"] = events
-    return updates
+    return {**tracking, "lc_messages": updated_messages, "events": events}
 
 
 def route_assessment_tools(state: ClaimAssessmentState) -> str:
-    if state.get("error") == "CLAIM_NOT_FOUND":
-        return "done"
     return should_continue_tools(
         {
             "messages": state.get("lc_messages", []),
@@ -172,7 +142,7 @@ def route_assessment_tools(state: ClaimAssessmentState) -> str:
 
 
 def force_finalize_assessment_node(state: ClaimAssessmentState) -> dict[str, Any]:
-    llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
+    llm = build_chat_model()
     messages = list(state.get("lc_messages", []))
     messages.append(
         HumanMessage(
@@ -188,7 +158,7 @@ def force_finalize_assessment_node(state: ClaimAssessmentState) -> dict[str, Any
 
 
 def finalize_assessment_node(state: ClaimAssessmentState) -> dict[str, Any]:
-    if state.get("error") == "CLAIM_NOT_FOUND":
+    if state.get("error"):
         return {
             "recommendation": "",
             "summary": f"Claim {state['claim_id']} was not found.",
@@ -209,10 +179,10 @@ def finalize_assessment_node(state: ClaimAssessmentState) -> dict[str, Any]:
         recommendation = "reject"
     elif missing_evidence:
         recommendation = "request_more_information"
-    elif coverage_result == "needs_review":
-        recommendation = "needs_review"
-    else:
+    elif coverage_result == "covered":
         recommendation = "approve"
+    else:
+        recommendation = "needs_review"
 
     summary = ""
     if lc_messages:

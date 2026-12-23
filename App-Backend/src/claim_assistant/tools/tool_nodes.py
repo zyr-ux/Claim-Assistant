@@ -1,10 +1,9 @@
 from typing import Any
 
 from langchain_core.tools import tool
-from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.prebuilt import ToolNode
 
-from claim_assistant.config.settings import GEMINI_CHAT_MODEL
+from claim_assistant.config.genai import build_chat_model
 from claim_assistant.tools.claims import get_claim_details
 from claim_assistant.tools.estimates import calculate_repair_estimate
 from claim_assistant.tools.knowledge import search_knowledge
@@ -67,6 +66,6 @@ qa_tool_node = ToolNode(QA_TOOLS)
 def run_gemini_tool_example(prompt: str, llm_client: Any = None) -> Any:
     llm = llm_client
     if llm is None:
-        llm = ChatGoogleGenerativeAI(model=GEMINI_CHAT_MODEL, temperature=0)
+        llm = build_chat_model()
     llm_with_tools = llm.bind_tools(CLAIM_TOOLS)
     return llm_with_tools.invoke(prompt)
